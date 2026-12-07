@@ -8,13 +8,12 @@ test.beforeEach(async ({ page }) => {
 test.describe('Admin Dashboard', () => {
   test('renders nav cards in the requested sequence', async ({ page }) => {
     const links = page.locator('.nav-card');
-    await expect(links).toHaveCount(10);
+    await expect(links).toHaveCount(9);
 
     const hrefs = await links.evaluateAll(els => els.map(el => el.getAttribute('href')));
     expect(hrefs).toEqual([
       '/admin/transactions',
       '/admin/reports',
-      '/admin/past-transactions',
       '/admin/dispatch-records',
       '/admin/modify-medicine-stock',
       '/admin/add-user-dispatch',
@@ -35,12 +34,6 @@ test.describe('Admin Dashboard', () => {
     await page.getByRole('link', { name: /add user dispatches/i }).click();
     await expect(page).toHaveURL(/\/admin\/add-user-dispatch/);
     await expect(page.getByRole('heading', { name: /add user dispatches/i })).toBeVisible();
-  });
-
-  test('clicking View Past Medicine Dispatches navigates to the history browser', async ({ page }) => {
-    await page.getByRole('link', { name: /view past medicine dispatches/i }).click();
-    await expect(page).toHaveURL(/\/admin\/past-transactions/);
-    await expect(page.getByRole('heading', { name: /view past medicine dispatches/i })).toBeVisible();
   });
 
   test('clicking Modify or Delete a Medicine Dispatch Record navigates correctly', async ({ page }) => {

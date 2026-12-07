@@ -41,8 +41,8 @@ export const medicineStockTypeLabel = (type) =>
 /**
  * Brand-inclusive label for a medicine in a filter dropdown — "<Pharma Company> Vial <spec> ml"
  * or "<Pharma Company> Tablet <spec> mg (10 Tablets)". Centralised here so every "Medicine Spec"
- * filter across the app (ViewPastTransactions, AdminEditDispatch, ViewMedicineStockAdjustments,
- * MyTransactions, ViewReports) shows the same brand-qualified label instead of each page
+ * filter across the app (AdminEditDispatch, ViewMedicineStockAdjustments, MyTransactions,
+ * ViewReports) shows the same brand-qualified label instead of each page
  * formatting its own type+spec-only variant.
  */
 export const medicineOptionLabel = (m) => {

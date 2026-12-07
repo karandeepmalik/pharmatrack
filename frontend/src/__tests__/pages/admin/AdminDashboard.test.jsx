@@ -51,12 +51,6 @@ describe('AdminDashboard — navigation cards', () => {
       .toHaveAttribute('href', '/admin/transactions');
   });
 
-  test('has link to view past transactions', () => {
-    renderPage();
-    expect(screen.getByRole('link', { name: /view past medicine dispatches/i }))
-      .toHaveAttribute('href', '/admin/past-transactions');
-  });
-
   test('has link to view medicine stock', () => {
     renderPage();
     expect(screen.getByRole('link', { name: /view available medicine stock/i }))
@@ -112,7 +106,6 @@ describe('AdminDashboard — navigation cards', () => {
     expect(hrefs).toEqual([
       '/admin/transactions',
       '/admin/reports',
-      '/admin/past-transactions',
       '/admin/dispatch-records',
       '/admin/modify-medicine-stock',
       '/admin/add-user-dispatch',
