@@ -8,7 +8,6 @@ export default function AdminDashboard(){
         <div className="nav-cards">
             <Link to="/admin/transactions" className="nav-card"><h2>✅ Review Adjustments</h2><p>Approve or reject pending requests</p></Link>
             <Link to="/admin/reports" className="nav-card"><h2>📊 View Reports</h2><p>MedicineStock, valuation and sales reports</p></Link>
-            <Link to="/admin/past-transactions" className="nav-card"><h2>🕐 View Past Medicine Dispatches</h2><p>Browse transaction history by date range</p></Link>
             <Link to="/admin/dispatch-records" className="nav-card"><h2>✏️ Modify or Delete a Medicine Dispatch Record</h2><p>Search, edit notes or delete past dispatch records</p></Link>
             <Link to="/admin/modify-medicine-stock" className="nav-card"><h2>🔄 Modify Medicine Stock</h2><p>Add or reduce user medicine stock</p></Link>
             <Link to="/admin/add-user-dispatch" className="nav-card"><h2>➕ Add User Dispatches</h2><p>Submit a dispatch on behalf of a registered user</p></Link>

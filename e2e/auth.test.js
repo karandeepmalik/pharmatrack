@@ -2191,8 +2191,8 @@ async function run() {
       `medicineStockType=ALL (${explicitAll.data.totalElements}) should match no filter (${unfiltered.data.totalElements})`);
   });
 
-  // Multi-select filters (ViewPastTransactions/AdminEditDispatch's "Medicine Spec"/"Stock Type"/
-  // "Payment Status" filters) send the same query param repeated once per selected value, which
+  // Multi-select filters (AdminEditDispatch's "Medicine Spec"/"Stock Type"/"Payment Status"
+  // filters) send the same query param repeated once per selected value, which
   // Spring binds to a List and the repository matches via an IN clause. This is exercised here
   // against real Postgres, not just H2 (see TransactionRepository.searchHistory's Javadoc on
   // why Postgres-specific JDBC behavior around bind parameters has bitten this app before).

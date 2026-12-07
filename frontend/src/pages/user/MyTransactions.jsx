@@ -130,7 +130,7 @@ export default function MyTransactions() {
   // Full medicine catalog, not just specs seen in the currently-loaded/filtered page(s) — a
   // dropdown built from allTxs would shrink and reshuffle as the user filters, since allTxs now
   // only ever holds the current filtered result set. Matches the convention used by the
-  // equivalent admin filter dropdowns (ViewPastTransactions, ViewMedicineStockAdjustments).
+  // equivalent admin filter dropdowns (AdminEditDispatch, ViewMedicineStockAdjustments).
   const specOptions = medicines
     .map((m) => ({ id: m.id, label: medicineOptionLabel(m) }))
     .sort((a, b) => a.label.localeCompare(b.label));
