@@ -146,26 +146,51 @@ jobs:
             - scan-reports/zap/zap-backend-report.json (and .html) — DAST baseline against the
               live backend at https://pharmatrack-backend-558147403401.asia-south1.run.app
 
+          This job's Bash tool runs under a narrow, command-by-command permission allow-list
+          (.github/security-scan-permissions.json) — there is no human to answer a permission
+          prompt, so any Bash call that doesn't match a listed pattern exactly just fails
+          silently with no retry. The allow-list matches on exact command TEXT, not on intent,
+          so an equivalent command using a different flag or flag order (e.g. `mvn -f
+          backend/pom.xml verify` instead of `cd backend && mvn verify`, or `git -C backend
+          status` instead of plain `git status`) will NOT match even though it does the same
+          thing. Use ONLY the exact command shapes below, verbatim — do not substitute `-f`,
+          `-C`, `--prefix`, or any other flag-reordering for the `cd <dir> && ...` form shown:
+            - `cd backend && mvn test ...` / `cd backend && mvn verify ...` /
+              `cd backend && mvn clean test-compile ...`
+            - `cd frontend && npm install`, `cd frontend && npm test ...`,
+              `cd frontend && npm run build`, `cd frontend && npm run test:unit ...`
+            - `cd e2e-browser && npx playwright test ...` (e2e-browser's own Makefile target
+              needs a running Docker stack; `npx playwright test` directly does too — only run
+              this if `make up` already succeeded)
+            - `make up`, `make down`, `make down-v`, `make test-e2e-browser`
+            - `git status`, `git diff ...`, `git log ...`, `git add ...`, `git commit ...`,
+              `git push ...`, `git checkout -b ...` — plain, no `-C`, no extra global flags
+            - `gh pr create ...`, `gh pr merge --squash ...`, `gh pr view ...`,
+              `gh run list ...`, `gh run view ...`, `gh workflow run ci-cd.yml --ref main`
+            - `curl ...actuator/health...`
+          Any of the above may be piped through `tail`, `head`, `grep`, or `wc` if you need to
+          shorten output — those are separately allowlisted. If a task genuinely needs a Bash
+          command outside this list (e.g. python3, a different git/gh subcommand), do not
+          improvise a workaround — note what you needed and why in your final summary instead
+          of spending turns retrying variations that will keep failing the same way.
+
           Task:
           1. Read every finding in all four reports. Both tools produce false positives —
              triage each one against this app's actual code and architecture before acting.
              Skip anything that isn't a real, exploitable issue; do not "fix" something that
              is already correct just because a scanner flagged it.
-          2. For every finding you confirm is real, fix it directly in the code.
+          2. For every finding you confirm is real, fix it directly in the code (Edit/Write
+             tools aren't permission-gated the same way Bash is — only Bash commands need to
+             match the list above).
           3. Follow this repo's CLAUDE.md exactly for everything else: branch naming, commit
-             message style, and the squash-merge-once-green workflow. For backend tests,
-             run `mvn verify -P test -q` directly (Java 17 is already set up in this job,
-             JAVA_HOME is already correct) — do NOT use `make test-backend`, which hardcodes
-             a macOS-specific JAVA_HOME path that doesn't exist on this Linux runner. For
-             frontend, `cd frontend && npm install && npm run test:unit`. Also run the e2e
-             suite if your fix touches auth, rate limiting, or any other area
-             e2e/auth.test.js or e2e-browser covers, when this sandbox lets you — if you
-             can't start the Docker stack here, say so explicitly in the PR body instead of
-             silently skipping. Run every test/build command directly, without piping it
-             through tail, head, grep, or anything else to shorten the output — the full
-             output is already captured in this job's own log, and an unlisted pipe segment
-             blocks the whole command under this job's scoped permission allow-list, even
-             when the command you actually care about (e.g. `mvn verify`) is itself allowed.
+             message style, and the squash-merge-once-green workflow. For backend tests, use
+             `cd backend && mvn verify -P test -q` exactly as shown above (Java 17 is already
+             set up in this job, JAVA_HOME is already correct) — do NOT use `make
+             test-backend`, which hardcodes a macOS-specific JAVA_HOME path that doesn't exist
+             on this Linux runner. Also run the e2e suite if your fix touches auth, rate
+             limiting, or any other area e2e/auth.test.js or e2e-browser covers, when this
+             sandbox lets you — if you can't start the Docker stack here, say so explicitly in
+             the PR body instead of silently skipping.
           4. If NOTHING real is found across all four reports, do not open a branch or PR —
              just end the run. Don't invent work.
           5. After merging (if you merged anything), run:
