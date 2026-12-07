@@ -35,7 +35,11 @@
       "Bash(npm run build)",
       "Bash(npm run test:unit *)",
       "Bash(curl *actuator/health*)",
-      "Bash(npx playwright test *)"
+      "Bash(npx playwright test *)",
+      "Bash(tail *)",
+      "Bash(head *)",
+      "Bash(wc *)",
+      "Bash(grep *)"
     ],
     "deny": [
       "Edit(.github/**)",
