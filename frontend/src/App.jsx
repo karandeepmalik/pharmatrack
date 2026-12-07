@@ -6,7 +6,6 @@ import Login from './components/Login';
 import AdminDashboard from './pages/admin/AdminDashboard';
 import ModifyMedicineStock from './pages/admin/ModifyMedicineStock';
 import ApproveTransactions from './pages/admin/ApproveTransactions';
-import AdminMedicineStock from './pages/admin/AdminMedicineStock';
 import ManageUsers from './pages/admin/ManageUsers';
 import ViewReports from './pages/admin/ViewReports';
 import ManageMedicines from './pages/admin/ManageMedicines';
@@ -23,7 +22,6 @@ export default function App(){
         <Route path="/admin/dashboard" element={<ProtectedRoute adminOnly><AdminDashboard/></ProtectedRoute>}/>
         <Route path="/admin/modify-medicine-stock" element={<ProtectedRoute adminOnly><ModifyMedicineStock/></ProtectedRoute>}/>
         <Route path="/admin/transactions" element={<ProtectedRoute adminOnly><ApproveTransactions/></ProtectedRoute>}/>
-        <Route path="/admin/medicine-stock" element={<ProtectedRoute adminOnly><AdminMedicineStock/></ProtectedRoute>}/>
         <Route path="/admin/users" element={<ProtectedRoute adminOnly><ManageUsers/></ProtectedRoute>}/>
         <Route path="/admin/reports" element={<ProtectedRoute adminOnly><ViewReports/></ProtectedRoute>}/>
         <Route path="/admin/medicines" element={<ProtectedRoute adminOnly><ManageMedicines/></ProtectedRoute>}/>

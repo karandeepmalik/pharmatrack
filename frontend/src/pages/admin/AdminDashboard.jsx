@@ -13,7 +13,6 @@ export default function AdminDashboard(){
             <Link to="/admin/add-user-dispatch" className="nav-card"><h2>➕ Add User Dispatches</h2><p>Submit a dispatch on behalf of a registered user</p></Link>
             <Link to="/admin/medicine-stock-adjustments" className="nav-card"><h2>📝 Medicine Stock Modifications History</h2><p>Browse and delete medicine stock adjustment records</p></Link>
             <Link to="/admin/users" className="nav-card"><h2>👥 Manage Users</h2><p>Add users, manage access and passwords</p></Link>
-            <Link to="/admin/medicine-stock" className="nav-card"><h2>📋 View Available Medicine Stock</h2><p>See all user stock levels</p></Link>
             <Link to="/admin/medicines" className="nav-card"><h2>💊 Manage Medicines</h2><p>Add pharma companies and medicines</p></Link>
         </div>
     </div>);
