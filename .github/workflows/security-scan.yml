@@ -134,7 +134,8 @@ jobs:
 
       - name: Review findings and fix real issues
         run: |
-          claude -p "$(cat <<'PROMPT'
+          set +e
+          CLAUDE_OUTPUT=$(claude -p "$(cat <<'PROMPT'
           You are running as a scheduled, unattended security pass over this repository —
           no human is watching this run in real time.
 
@@ -160,7 +161,11 @@ jobs:
              suite if your fix touches auth, rate limiting, or any other area
              e2e/auth.test.js or e2e-browser covers, when this sandbox lets you — if you
              can't start the Docker stack here, say so explicitly in the PR body instead of
-             silently skipping.
+             silently skipping. Run every test/build command directly, without piping it
+             through tail, head, grep, or anything else to shorten the output — the full
+             output is already captured in this job's own log, and an unlisted pipe segment
+             blocks the whole command under this job's scoped permission allow-list, even
+             when the command you actually care about (e.g. `mvn verify`) is itself allowed.
           4. If NOTHING real is found across all four reports, do not open a branch or PR —
              just end the run. Don't invent work.
           5. After merging (if you merged anything), run:
@@ -169,8 +174,17 @@ jobs:
              auto-trigger it the normal way. Then wait about 90 seconds and curl
              https://pharmatrack-backend-558147403401.asia-south1.run.app/actuator/health to
              confirm the deploy is healthy, exactly as CLAUDE.md's post-merge step requires.
-          6. Write a short summary of what you found, what you fixed (or why you fixed
-             nothing), and the health-check result to the GitHub Actions step summary by
-             appending it to the file path in the GITHUB_STEP_SUMMARY environment variable.
+          6. End by printing a short plain-text summary (not a file write — just your final
+             message) of what you found, what you fixed or why you fixed nothing, and the
+             health-check result. The workflow captures your final message and posts it to
+             the job summary itself, so do not try to write to $GITHUB_STEP_SUMMARY yourself.
           PROMPT
-          )" --settings .github/security-scan-permissions.json
+          )" --settings .github/security-scan-permissions.json)
+          CLAUDE_EXIT=$?
+          echo "$CLAUDE_OUTPUT"
+          {
+            echo "## Scheduled Security Scan — Claude Code Summary"
+            echo
+            echo "$CLAUDE_OUTPUT"
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit $CLAUDE_EXIT
