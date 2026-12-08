@@ -51,6 +51,8 @@
     "@tootallnate/once": ">=3.0.1",
     "uuid": ">=14.0.0",
     "@babel/plugin-transform-modules-systemjs": ">=7.29.4",
-    "argparse": ">=2.0.1"
+    "argparse": ">=2.0.1",
+    "glob": ">=14.0.6",
+    "minimatch": ">=11.0.8"
   }
 }
