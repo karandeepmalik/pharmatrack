@@ -98,11 +98,11 @@ describe('AdminDashboard — navigation cards', () => {
     const hrefs = screen.getAllByRole('link').map(link => link.getAttribute('href'));
 
     expect(hrefs).toEqual([
+      '/admin/add-user-dispatch',
       '/admin/transactions',
       '/admin/reports',
       '/admin/dispatch-records',
       '/admin/modify-medicine-stock',
-      '/admin/add-user-dispatch',
       '/admin/medicine-stock-adjustments',
       '/admin/users',
       '/admin/medicines',
