@@ -4,8 +4,10 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import AdminEditDispatch from '../../../pages/admin/AdminEditDispatch';
 import * as api from '../../../api/api';
+import { downloadRowsAsCsv } from '../../../exportUtils';
 
 jest.mock('../../../api/api');
+jest.mock('../../../exportUtils', () => ({ downloadRowsAsCsv: jest.fn() }));
 
 const makeTx = (overrides = {}) => ({
   id: 1,
@@ -900,6 +902,45 @@ describe('AdminEditDispatch — delete', () => {
 
     await waitFor(() =>
       expect(screen.getByRole('alert')).toHaveTextContent(/failed to delete record/i)
+    );
+  });
+});
+
+// ── Download Excel ────────────────────────────────────────────────────────
+
+describe('AdminEditDispatch — download excel', () => {
+  test('shows Download Excel button once results are returned', async () => {
+    api.getTransactionHistory.mockResolvedValue(mkPage([makeTx()]));
+    renderPage();
+
+    await userEvent.click(screen.getByRole('button', { name: /search/i }));
+
+    await waitFor(() => expect(screen.getByRole('button', { name: /download excel/i })).toBeInTheDocument());
+  });
+
+  test('does not show Download Excel button when there are no results', async () => {
+    api.getTransactionHistory.mockResolvedValue(mkPage([]));
+    renderPage();
+
+    await userEvent.click(screen.getByRole('button', { name: /search/i }));
+
+    await waitFor(() => expect(screen.getByText(/no dispatch records found/i)).toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: /download excel/i })).not.toBeInTheDocument();
+  });
+
+  test('clicking Download Excel exports the loaded dispatch records as CSV', async () => {
+    api.getTransactionHistory.mockResolvedValue(mkPage([makeTx()]));
+    renderPage();
+
+    await userEvent.click(screen.getByRole('button', { name: /search/i }));
+    await waitFor(() => screen.getByRole('button', { name: /download excel/i }));
+
+    await userEvent.click(screen.getByRole('button', { name: /download excel/i }));
+
+    expect(downloadRowsAsCsv).toHaveBeenCalledWith(
+      ['Date', 'User', 'Medicine', 'Specification', 'Quantity', 'Stock Type', 'Payment Status', 'Price/Unit', 'Notes'],
+      [expect.arrayContaining(['john.doe', 'Shield FX Vial 10 ml'])],
+      'medicine-dispatch-records'
     );
   });
 });

@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useCallback } from 'react';
 import * as api from '../../api/api';
 import { trackEvent } from '../../telemetry';
+import { downloadTableAsPdf } from '../../exportUtils';
 
 const ORAL_UNIT_OPTIONS = [
     { value: 'STRIPS', label: 'Strips' },
@@ -169,6 +170,29 @@ export default function StockRunwayReport({ users }) {
         }
     }, [city, oralNum, oralUnit, oralRefMg, vialNum, vialRefMl]);
 
+    const handleDownloadPdf = useCallback(() => {
+        if (!data || !data.lines?.length) return;
+        const rows = data.lines.map((line) => {
+            const days = daysUntil(line.stockOutDate);
+            return [
+                line.name,
+                `${Number(line.currentStock).toFixed(1)} ${line.unit}`,
+                line.insufficientData
+                    ? 'No sales history for this selection'
+                    : (line.stockOutDate || "Doesn't run out within 10 years at this trend"),
+                days != null ? days : '—',
+            ];
+        });
+        downloadTableAsPdf(
+            'Stock Runway',
+            ['Type', 'Current Stock', 'Projected Stock-Out Date', 'Days Remaining'],
+            rows,
+            'stock-runway',
+            `City: ${city || 'Overall'}`
+        );
+        trackEvent('stock_runway_pdf_downloaded', PAGE, { city: city || 'Overall' });
+    }, [data, city]);
+
     return (
         <div>
             <div className="form-group">
@@ -272,6 +296,11 @@ export default function StockRunwayReport({ users }) {
 
             {data && !loading && data.lines.length > 0 && (
                 <div style={{ marginTop: '20px' }}>
+                    <div style={{ marginBottom: '12px' }}>
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={handleDownloadPdf}>
+                            Download PDF
+                        </button>
+                    </div>
                     <div className="table-wrapper" style={{ marginBottom: '20px' }}>
                         <table className="data-table">
                             <thead>

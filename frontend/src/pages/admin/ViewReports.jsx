@@ -6,6 +6,7 @@ import InventoryProjectionReport from './InventoryProjectionReport';
 import StockRunwayReport from './StockRunwayReport';
 import MultiSelectDropdown from '../../components/MultiSelectDropdown';
 import { medicineOptionLabel } from '../../constants';
+import { downloadTextReportAsPdf } from '../../exportUtils';
 
 const REPORTS = [
     { value: '', label: '-- Select a Report --' },
@@ -77,6 +78,12 @@ export default function ViewReports() {
             document.execCommand('copy');
             document.body.removeChild(ta);
         });
+    };
+
+    const handleDownloadPdf = () => {
+        if (!content) return;
+        const label = REPORTS.find(r => r.value === selected)?.label || 'Report';
+        downloadTextReportAsPdf(label, content, selected);
     };
 
     const salesDateValid = salesFrom && salesTo && salesFrom <= salesTo;
@@ -208,12 +215,20 @@ export default function ViewReports() {
                 <div className="report-section">
                     <div className="report-header">
                         <h2>{REPORTS.find(r => r.value === selected)?.label}</h2>
-                        <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            onClick={handleCopy}>
-                            Copy to Clipboard
-                        </button>
+                        <div className="btn-group">
+                            <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                onClick={handleCopy}>
+                                Copy to Clipboard
+                            </button>
+                            <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                onClick={handleDownloadPdf}>
+                                Download PDF
+                            </button>
+                        </div>
                     </div>
                     <pre className="report-content">{content}</pre>
                 </div>

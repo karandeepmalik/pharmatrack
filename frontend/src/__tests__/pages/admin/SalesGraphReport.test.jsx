@@ -4,9 +4,11 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import SalesGraphReport from '../../../pages/admin/SalesGraphReport';
 import * as api from '../../../api/api';
+import { downloadTableAsPdf } from '../../../exportUtils';
 
 jest.mock('../../../api/api');
 jest.mock('../../../telemetry', () => ({ trackEvent: jest.fn() }));
+jest.mock('../../../exportUtils', () => ({ downloadTableAsPdf: jest.fn() }));
 
 const TWO_SPEC_DATA = {
     period: 'daily',
@@ -272,5 +274,43 @@ describe('SalesGraphReport — date validation', () => {
 
         // still only called once (from mount)
         await waitFor(() => expect(api.getReportSalesGraph).toHaveBeenCalledTimes(1));
+    });
+});
+
+// ── Download PDF ─────────────────────────────────────────────────────────
+
+describe('SalesGraphReport — download pdf', () => {
+    test('shows Download PDF button once chart data has loaded', async () => {
+        api.getReportSalesGraph.mockResolvedValue(mkResp(TWO_SPEC_DATA));
+        renderPage();
+        await waitFor(() => expect(screen.getByRole('button', { name: /download pdf/i })).toBeInTheDocument());
+    });
+
+    test('clicking Download PDF exports a row per period/spec plus a period total row', async () => {
+        api.getReportSalesGraph.mockResolvedValue(mkResp(TWO_SPEC_DATA));
+        renderPage();
+        await waitFor(() => screen.getByRole('button', { name: /download pdf/i }));
+
+        await userEvent.click(screen.getByRole('button', { name: /download pdf/i }));
+
+        expect(downloadTableAsPdf).toHaveBeenCalledWith(
+            'Sales Trend Graph',
+            ['Period', 'Medicine Spec', 'Quantity', 'Value (Rs)'],
+            expect.arrayContaining([
+                ['1 Jun', 'Vial 10 ml', '20.0', '80,000'],
+                ['1 Jun', 'Vial 5 ml', '10.0', '40,000'],
+            ]),
+            'sales-trend-graph',
+            expect.any(String)
+        );
+
+        // The period total row's amount is money-formatted via toLocaleString() with no
+        // explicit locale (matching this app's existing convention elsewhere), whose comma
+        // grouping for six-figure amounts depends on the runtime's default locale — so this
+        // checks the numeric value, not an exact comma-grouped string.
+        const rows = downloadTableAsPdf.mock.calls[0][2];
+        const totalRow = rows.find(r => r[0] === '1 Jun' && r[1] === 'TOTAL');
+        expect(totalRow[2]).toBe('30.0');
+        expect(Number(totalRow[3].replace(/,/g, ''))).toBe(120000);
     });
 });

@@ -3,9 +3,11 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import StockRunwayReport from '../../../pages/admin/StockRunwayReport';
 import * as api from '../../../api/api';
+import { downloadTableAsPdf } from '../../../exportUtils';
 
 jest.mock('../../../api/api');
 jest.mock('../../../telemetry', () => ({ trackEvent: jest.fn() }));
+jest.mock('../../../exportUtils', () => ({ downloadTableAsPdf: jest.fn() }));
 
 const USERS = [
     { id: 1, username: 'dhairya', fullName: 'Dhairya', location: 'Mumbai' },
@@ -185,5 +187,38 @@ describe('StockRunwayReport — generating', () => {
         await waitFor(() => {
             expect(screen.getByRole('alert')).toBeInTheDocument();
         });
+    });
+});
+
+// ── Download PDF ─────────────────────────────────────────────────────────
+
+describe('StockRunwayReport — download pdf', () => {
+    test('shows Download PDF button once a runway has been generated', async () => {
+        api.getReportStockRunway.mockResolvedValue(mkResp(SAMPLE_RESPONSE));
+        renderPage();
+
+        await userEvent.type(screen.getByLabelText(/oral stock on hand/i), '50');
+        await userEvent.click(screen.getByRole('button', { name: /generate stock runway/i }));
+
+        await waitFor(() => expect(screen.getByRole('button', { name: /download pdf/i })).toBeInTheDocument());
+    });
+
+    test('clicking Download PDF exports the same rows as the on-screen summary table', async () => {
+        api.getReportStockRunway.mockResolvedValue(mkResp(SAMPLE_RESPONSE));
+        renderPage();
+
+        await userEvent.type(screen.getByLabelText(/oral stock on hand/i), '50');
+        await userEvent.click(screen.getByRole('button', { name: /generate stock runway/i }));
+        await waitFor(() => screen.getByRole('button', { name: /download pdf/i }));
+
+        await userEvent.click(screen.getByRole('button', { name: /download pdf/i }));
+
+        expect(downloadTableAsPdf).toHaveBeenCalledWith(
+            'Stock Runway',
+            ['Type', 'Current Stock', 'Projected Stock-Out Date', 'Days Remaining'],
+            [['Total Oral', '50.0 strips (30mg)', '2026-03-01', expect.any(Number)]],
+            'stock-runway',
+            expect.stringContaining('Overall')
+        );
     });
 });

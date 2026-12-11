@@ -4,9 +4,11 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import ViewReports from '../../../pages/admin/ViewReports';
 import * as api from '../../../api/api';
+import { downloadTextReportAsPdf } from '../../../exportUtils';
 
 jest.mock('../../../api/api');
 jest.mock('../../../telemetry', () => ({ trackEvent: jest.fn() }));
+jest.mock('../../../exportUtils', () => ({ downloadTextReportAsPdf: jest.fn() }));
 
 const renderPage = () =>
   render(
@@ -431,6 +433,49 @@ describe('ViewReports — copy to clipboard', () => {
 
     await waitFor(() =>
       expect(screen.getByRole('button', { name: /copy to clipboard/i })).toBeInTheDocument()
+    );
+  });
+});
+
+// ── Download PDF ─────────────────────────────────────────────────────────
+
+describe('ViewReports — download pdf', () => {
+  test('shows Download PDF button after report is generated', async () => {
+    api.getReportMedicineStockValuation.mockResolvedValue(
+      sampleReport('MEDICINE_STOCK_VALUATION', 'TOTAL VALUATION: Rs 0')
+    );
+    renderPage();
+
+    await userEvent.selectOptions(
+      screen.getByLabelText(/select report/i),
+      'medicine-stock-valuation'
+    );
+    await userEvent.click(screen.getByRole('button', { name: /generate report/i }));
+
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /download pdf/i })).toBeInTheDocument()
+    );
+  });
+
+  test('clicking Download PDF passes the report title, content and type to the PDF exporter', async () => {
+    api.getReportMedicineStockValuation.mockResolvedValue(
+      sampleReport('MEDICINE_STOCK_VALUATION', 'TOTAL VALUATION: Rs 0')
+    );
+    renderPage();
+
+    await userEvent.selectOptions(
+      screen.getByLabelText(/select report/i),
+      'medicine-stock-valuation'
+    );
+    await userEvent.click(screen.getByRole('button', { name: /generate report/i }));
+    await waitFor(() => screen.getByRole('button', { name: /download pdf/i }));
+
+    await userEvent.click(screen.getByRole('button', { name: /download pdf/i }));
+
+    expect(downloadTextReportAsPdf).toHaveBeenCalledWith(
+      'Medicine Stock Valuation',
+      'TOTAL VALUATION: Rs 0',
+      'medicine-stock-valuation'
     );
   });
 });

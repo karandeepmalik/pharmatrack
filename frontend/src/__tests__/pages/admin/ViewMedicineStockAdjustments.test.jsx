@@ -4,8 +4,10 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import ViewMedicineStockAdjustments from '../../../pages/admin/ViewMedicineStockAdjustments';
 import * as api from '../../../api/api';
+import { downloadRowsAsCsv } from '../../../exportUtils';
 
 jest.mock('../../../api/api');
+jest.mock('../../../exportUtils', () => ({ downloadRowsAsCsv: jest.fn() }));
 
 const ADJ_ADD = {
     id: 1,
@@ -596,5 +598,42 @@ describe('ViewMedicineStockAdjustments — edit flow', () => {
         await userEvent.click(secondEdit);
 
         expect(screen.getAllByRole('textbox', { name: /edit note/i })).toHaveLength(2);
+    });
+});
+
+// ── Download Excel ───────────────────────────────────────────────────────
+
+describe('ViewMedicineStockAdjustments — download excel', () => {
+    test('shows Download Excel button once results are returned', async () => {
+        api.getMedicineStockAdjustments.mockResolvedValue({ data: [ADJ_ADD] });
+        renderPage();
+        await userEvent.click(screen.getByRole('button', { name: /search/i }));
+        await waitFor(() => expect(screen.getByRole('button', { name: /download excel/i })).toBeInTheDocument());
+    });
+
+    test('does not show Download Excel button when there are no results', async () => {
+        api.getMedicineStockAdjustments.mockResolvedValue({ data: [] });
+        renderPage();
+        await userEvent.click(screen.getByRole('button', { name: /search/i }));
+        await waitFor(() => expect(screen.getByText(/no stock modifications found/i)).toBeInTheDocument());
+        expect(screen.queryByRole('button', { name: /download excel/i })).not.toBeInTheDocument();
+    });
+
+    test('clicking Download Excel exports the displayed adjustment records as CSV', async () => {
+        api.getMedicineStockAdjustments.mockResolvedValue({ data: [ADJ_ADD, ADJ_REDUCE] });
+        renderPage();
+        await userEvent.click(screen.getByRole('button', { name: /search/i }));
+        await waitFor(() => screen.getByRole('button', { name: /download excel/i }));
+
+        await userEvent.click(screen.getByRole('button', { name: /download excel/i }));
+
+        expect(downloadRowsAsCsv).toHaveBeenCalledWith(
+            ['Date', 'User', 'Medicine Spec', 'Quantity', 'Type', 'Stock Type', 'Note', 'In Transit', 'Adjusted By'],
+            expect.arrayContaining([
+                expect.arrayContaining(['john.doe', 'ADD']),
+                expect.arrayContaining(['jane.smith', 'REDUCE']),
+            ]),
+            'medicine-stock-modifications'
+        );
     });
 });

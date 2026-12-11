@@ -3,9 +3,11 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import InventoryProjectionReport from '../../../pages/admin/InventoryProjectionReport';
 import * as api from '../../../api/api';
+import { downloadTableAsPdf } from '../../../exportUtils';
 
 jest.mock('../../../api/api');
 jest.mock('../../../telemetry', () => ({ trackEvent: jest.fn() }));
+jest.mock('../../../exportUtils', () => ({ downloadTableAsPdf: jest.fn() }));
 
 const USERS = [
     { id: 1, username: 'dhairya', fullName: 'Dhairya', location: 'Mumbai' },
@@ -341,5 +343,34 @@ describe('InventoryProjectionReport — city filtering', () => {
             expect(api.getReportInventoryProjection).toHaveBeenLastCalledWith(8, undefined);
         });
         expect(screen.queryByText(/city attribution is based on/i)).not.toBeInTheDocument();
+    });
+});
+
+// ── Download PDF ─────────────────────────────────────────────────────────
+
+describe('InventoryProjectionReport — download pdf', () => {
+    test('shows Download PDF button once projection data has loaded', async () => {
+        api.getReportInventoryProjection.mockResolvedValue(mkResp(SAMPLE_DATA_TABLET));
+        renderPage();
+        await waitFor(() => expect(screen.getByRole('button', { name: /download pdf/i })).toBeInTheDocument());
+    });
+
+    test('clicking Download PDF exports one row per forecast week per line, in the selected display unit', async () => {
+        api.getReportInventoryProjection.mockResolvedValue(mkResp(SAMPLE_DATA_TABLET));
+        renderPage();
+        await waitFor(() => screen.getByRole('button', { name: /download pdf/i }));
+
+        await userEvent.click(screen.getByRole('button', { name: /download pdf/i }));
+
+        expect(downloadTableAsPdf).toHaveBeenCalledWith(
+            'Future Inventory Projections',
+            ['Line', 'Week', 'Projected Quantity', 'Projected Revenue (Rs)'],
+            [
+                ['Total Oral', '15 Jan', '10.0 strips (30mg)', '10,000'],
+                ['Total Oral', '22 Jan', '10.0 strips (30mg)', '10,000'],
+            ],
+            'inventory-projection',
+            expect.any(Array)
+        );
     });
 });
