@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import * as api from '../../api/api';
 import { medicineStockTypeLabel, medicineOptionLabel } from '../../constants';
 import MultiSelectDropdown from '../../components/MultiSelectDropdown';
+import { downloadRowsAsCsv } from '../../exportUtils';
 
 const todayStr = () => new Date().toISOString().slice(0, 10);
 const weekAgoStr = () => {
@@ -72,6 +73,23 @@ export default function ViewMedicineStockAdjustments() {
         .filter(a => medicineFilter.length === 0 || medicineFilter.includes(String(a.medicineId)))
         .filter(a => !notesSearch.trim() ||
             (a.note || '').toLowerCase().includes(notesSearch.trim().toLowerCase()));
+
+    const handleExportExcel = () => {
+        if (!displayed.length) return;
+        const headers = ['Date', 'User', 'Medicine Spec', 'Quantity', 'Type', 'Stock Type', 'Note', 'In Transit', 'Adjusted By'];
+        const rows = displayed.map(adj => [
+            adj.adjustedAt || '',
+            adj.username || '',
+            `${adj.medicineName || ''} ${specLabel(adj.medicineType, adj.specification)}`,
+            Number(adj.quantity).toFixed(1),
+            adj.adjustmentType || '',
+            medicineStockTypeLabel(adj.medicineStockType),
+            adj.note || '',
+            adj.inTransit ? `Yes (${adj.transitDays}d)` : 'No',
+            adj.adjustedByUsername || '',
+        ]);
+        downloadRowsAsCsv(headers, rows, 'medicine-stock-modifications');
+    };
 
     // ── Delete flow ────────────────────────────────────────────────────
 
@@ -232,7 +250,12 @@ export default function ViewMedicineStockAdjustments() {
                                 </div>
                             </div>
 
-                            <h2>Results ({displayed.length})</h2>
+                            <div className="page-header" style={{ marginBottom: '0.5rem' }}>
+                                <h2>Results ({displayed.length})</h2>
+                                <button type="button" className="btn btn-secondary btn-sm" onClick={handleExportExcel}>
+                                    Download Excel
+                                </button>
+                            </div>
                             <div className="table-wrapper">
                                 <table className="data-table">
                                     <thead>

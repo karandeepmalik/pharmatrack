@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import * as api from '../../api/api';
 import { trackEvent } from '../../telemetry';
+import { downloadTableAsPdf } from '../../exportUtils';
 
 const PERIODS = [
     { value: 'daily', label: 'Daily', daysBack: 29 },
@@ -280,6 +281,27 @@ export default function SalesGraphReport() {
         trackEvent('stock_type_toggled', PAGE, { from: stockType, to: newStockType });
     }, [stockType]);
 
+    const handleDownloadPdf = useCallback(() => {
+        if (!data || !data.dataPoints?.length) return;
+        const rows = [];
+        data.dataPoints.forEach((d) => {
+            (d.specs || []).forEach((spec) => {
+                if (Number(spec.quantity) > 0 || Number(spec.value) > 0) {
+                    rows.push([d.label, spec.specName, Number(spec.quantity).toFixed(1), Number(spec.value).toLocaleString()]);
+                }
+            });
+            rows.push([d.label, 'TOTAL', Number(d.quantity).toFixed(1), Number(d.value).toLocaleString()]);
+        });
+        downloadTableAsPdf(
+            'Sales Trend Graph',
+            ['Period', 'Medicine Spec', 'Quantity', 'Value (Rs)'],
+            rows,
+            'sales-trend-graph',
+            `Period: ${period} | ${from} to ${to} | Stock Type: ${STOCK_TYPES.find(s => s.value === stockType)?.label}`
+        );
+        trackEvent('sales_graph_pdf_downloaded', PAGE, { period, stockType });
+    }, [data, period, from, to, stockType]);
+
     // Build consistent colour map from the first data point's ordered spec list
     const allSpecNames = data?.dataPoints?.[0]?.specs?.map(s => s.specName) ?? [];
     const specColorMap = Object.fromEntries(
@@ -364,7 +386,7 @@ export default function SalesGraphReport() {
 
             {/* Summary cards */}
             {data && !loading && (
-                <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', marginBottom: '16px' }}>
+                <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', marginBottom: '16px', alignItems: 'center' }}>
                     <div style={{ background: '#eff6ff', borderRadius: '8px', padding: '12px 20px', minWidth: '140px' }}>
                         <div style={{ fontSize: '11px', fontWeight: 600, color: '#3b82f6', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                             Total Units
@@ -381,6 +403,11 @@ export default function SalesGraphReport() {
                             Rs {totalVal.toLocaleString()}
                         </div>
                     </div>
+                    {data.dataPoints.length > 0 && (
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={handleDownloadPdf}>
+                            Download PDF
+                        </button>
+                    )}
                 </div>
             )}
 

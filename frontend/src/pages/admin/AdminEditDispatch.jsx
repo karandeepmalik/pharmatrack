@@ -6,6 +6,7 @@ import PaymentScreenshotViewer from '../../components/PaymentScreenshotViewer';
 import ScreenshotUpload from '../../components/ScreenshotUpload';
 import useScreenshot from '../../hooks/useScreenshot';
 import MultiSelectDropdown from '../../components/MultiSelectDropdown';
+import { downloadRowsAsCsv } from '../../exportUtils';
 
 // One instance per edit row — a raw <input type="file" multiple> relied on the browser's own
 // multi-select gesture (easy to miss, and offered no preview/remove), so admins effectively
@@ -104,6 +105,23 @@ export default function AdminEditDispatch() {
         } finally {
             setLoading(false);
         }
+    };
+
+    const handleExportExcel = () => {
+        if (!transactions.length) return;
+        const headers = ['Date', 'User', 'Medicine', 'Specification', 'Quantity', 'Stock Type', 'Payment Status', 'Price/Unit', 'Notes'];
+        const rows = transactions.map(tx => [
+            tx.submittedAt ? new Date(tx.submittedAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '',
+            tx.submittedByUsername || '',
+            tx.medicineName || '',
+            specLabel(tx.medicineType, tx.specification?.toFixed(0)),
+            Number(tx.quantity).toFixed(1),
+            medicineStockTypeLabel(tx.medicineStockType),
+            paymentStatusLabel(tx.paymentStatus),
+            tx.pricePerUnit ?? tx.price ?? '',
+            tx.notes || '',
+        ]);
+        downloadRowsAsCsv(headers, rows, 'medicine-dispatch-records');
     };
 
     // ── Edit dispatch record ─────────────────────────────────────────────
@@ -286,7 +304,12 @@ export default function AdminEditDispatch() {
                     <p className="empty-state">No dispatch records found for the selected criteria.</p>
                 ) : (
                     <div className="form-section" style={{ marginTop: '1.5rem' }}>
-                        <h2>Results ({transactions.length})</h2>
+                        <div className="page-header" style={{ marginBottom: '0.5rem' }}>
+                            <h2>Results ({transactions.length})</h2>
+                            <button type="button" className="btn btn-secondary btn-sm" onClick={handleExportExcel}>
+                                Download Excel
+                            </button>
+                        </div>
                         <div className="table-wrapper">
                             <table className="data-table">
                                 <thead>

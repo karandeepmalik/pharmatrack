@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import * as api from '../../api/api';
 import { trackEvent } from '../../telemetry';
+import { downloadTableAsPdf } from '../../exportUtils';
 
 const WEEKS_AHEAD_OPTIONS = [
     { value: 8, label: '8 Weeks' },
@@ -291,6 +292,33 @@ export default function InventoryProjectionReport({ users }) {
         trackEvent('projection_city_toggled', PAGE, { cities: [] });
     }, []);
 
+    const handleDownloadPdf = useCallback(() => {
+        if (!data || !data.lines?.length) return;
+        const rows = [];
+        data.lines.forEach((line) => {
+            const { forecast, label } = seriesFor(line, unit, tabletRefMg, vialRefMl);
+            forecast.forEach((v, i) => {
+                rows.push([
+                    line.name,
+                    data.forecastLabels[i],
+                    `${Number(v).toFixed(1)} ${label}`,
+                    (line.forecastRevenue[i] ?? 0).toLocaleString(),
+                ]);
+            });
+        });
+        downloadTableAsPdf(
+            'Future Inventory Projections',
+            ['Line', 'Week', 'Projected Quantity', 'Projected Revenue (Rs)'],
+            rows,
+            'inventory-projection',
+            [
+                `Weeks Ahead: ${weeksAhead} | City: ${selectedCities.length ? selectedCities.join(', ') : 'Overall'}`,
+                `Total Projected Revenue: Rs ${data.totalForecastRevenue.toLocaleString()}`,
+            ]
+        );
+        trackEvent('inventory_projection_pdf_downloaded', PAGE, { weeksAhead, cities: selectedCities });
+    }, [data, unit, tabletRefMg, vialRefMl, weeksAhead, selectedCities]);
+
     const lineColorMap = Object.fromEntries(
         (data?.lines ?? []).map((l, i) => [l.name, LINE_COLORS[i % LINE_COLORS.length]])
     );
@@ -439,6 +467,9 @@ export default function InventoryProjectionReport({ users }) {
                                 </div>
                             );
                         })}
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={handleDownloadPdf} style={{ alignSelf: 'center' }}>
+                            Download PDF
+                        </button>
                     </div>
                     <p style={{ fontSize: '12px', color: '#6b7280', marginTop: '0', marginBottom: '16px' }}>
                         Revenue, not profit — this app doesn't track medicine cost/purchase price, so this is
