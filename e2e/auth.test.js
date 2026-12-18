@@ -2936,6 +2936,55 @@ async function run() {
     assert(r.data.status === 'APPROVED', `Expected APPROVED, got ${r.data.status}`);
   });
 
+  // ── Audit trail covers a dispatch's whole lifecycle, not just admin field edits ──────────
+  const auditToday = istDateString(new Date());
+  const dispatchAudit = async (txId) => {
+    const r = await apiGet(`${API}/audit-logs?from=${auditToday}&to=${auditToday}`, adminToken);
+    assert(r.status === 200, `Expected 200 from /audit-logs, got ${r.status}`);
+    return r.data.filter(l => l.entityType === 'TRANSACTION' && l.entityId === txId);
+  };
+
+  await test('Audit trail records the admin-on-behalf dispatch CREATE, attributed to the admin', async () => {
+    const logs = await dispatchAudit(adminOnBehalfTxId);
+    const create = logs.find(l => l.action === 'CREATE');
+    assert(create, `No CREATE audit entry for tx ${adminOnBehalfTxId}: ${JSON.stringify(logs)}`);
+    assert(create.affectedUsername === 'john.doe', `Expected affected user john.doe, got ${create.affectedUsername}`);
+    assert(create.performedByUsername === 'admin', `Expected performed by admin, got ${create.performedByUsername}`);
+    assert(create.oldValue === null && /status=PENDING/.test(create.newValue),
+      `Unexpected CREATE values: ${create.oldValue} -> ${create.newValue}`);
+  });
+
+  await test('Audit trail records the approval as an UPDATE from PENDING to APPROVED', async () => {
+    const logs = await dispatchAudit(adminOnBehalfTxId);
+    const approval = logs.find(l => l.action === 'UPDATE' && /status=APPROVED/.test(l.newValue || ''));
+    assert(approval, `No approval UPDATE audit entry: ${JSON.stringify(logs)}`);
+    assert(/status=PENDING/.test(approval.oldValue), `Expected old status PENDING, got ${approval.oldValue}`);
+  });
+
+  let auditDeleteTxId;
+  await test('[SETUP] john.doe submits a dispatch to delete for the audit DELETE check', async () => {
+    const r = await apiPostForm(`${API}/transactions`, {
+      medicineId: String(adjustMedicineId),
+      quantity: '1',
+      notes: 'E2E audit trail test — to be deleted by its owner',
+      medicineStockType: 'REGULAR_MEDICINE_STOCK',
+      screenshots: [makeFakePng('AD1')],
+    }, userToken);
+    assert(r.status === 201, `Expected 201, got ${r.status}: ${JSON.stringify(r.data)}`);
+    auditDeleteTxId = r.data.id;
+  });
+
+  await test('Audit trail records a user deleting their own pending dispatch as a DELETE', async () => {
+    const del = await apiDelete(`${API}/transactions/my/${auditDeleteTxId}`, userToken);
+    assert(del.status === 204, `Expected 204, got ${del.status}`);
+    const logs = await dispatchAudit(auditDeleteTxId);
+    const deletion = logs.find(l => l.action === 'DELETE');
+    assert(deletion, `No DELETE audit entry for tx ${auditDeleteTxId}: ${JSON.stringify(logs)}`);
+    assert(deletion.performedByUsername === 'john.doe', `Expected performed by john.doe, got ${deletion.performedByUsername}`);
+    assert(deletion.newValue === null && /notes="E2E audit trail test/.test(deletion.oldValue),
+      `Unexpected DELETE values: ${deletion.oldValue} -> ${deletion.newValue}`);
+  });
+
   await test('[TEARDOWN] Removes the leftover allocation from admin-add-user-dispatch test', async () => {
     const r = await apiPost(`${API}/medicine-stock/adjust`, {
       userId: johnId,

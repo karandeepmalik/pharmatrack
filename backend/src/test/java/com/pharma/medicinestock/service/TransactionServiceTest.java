@@ -134,6 +134,36 @@ class TransactionServiceTest {
             verify(medicineStockRepository).save(argThat(i -> i.getQuantity().compareTo(BigDecimal.valueOf(40)) == 0));
         }
 
+        @Test @DisplayName("records a CREATE audit log entry performed by the submitting user")
+        void submit_recordsCreateAuditLog() {
+            TransactionRequest req = buildReq("Dispatched to clinic B for FIP treatment");
+            Transaction tx = savedTx(req);
+
+            when(userRepository.findByUsername("john.doe")).thenReturn(Optional.of(regularUser));
+            when(medicineRepository.findById(1L)).thenReturn(Optional.of(medicine));
+            when(medicineStockRepository.findByUserIdAndMedicineIdAndMedicineStockType(1L, 1L, MedicineStock.MedicineStockType.REGULAR_MEDICINE_STOCK))
+                    .thenReturn(Optional.of(medicineStock));
+            when(medicineStockRepository.save(any())).thenReturn(medicineStock);
+            when(transactionRepository.save(any())).thenReturn(tx);
+            when(auditLogService.snapshotTransaction(tx, 0)).thenReturn("snapshot");
+
+            transactionService.submit(req, "john.doe");
+
+            verify(auditLogService).record(eq(AuditLog.EntityType.TRANSACTION), eq(1L), eq(AuditLog.Action.CREATE),
+                    eq(regularUser), eq(medicine), eq(regularUser), isNull(), eq("snapshot"));
+        }
+
+        @Test @DisplayName("an idempotent replay does not record a second CREATE audit entry")
+        void submit_idempotentReplay_noAuditLog() {
+            TransactionRequest req = buildReq("Dispatched to clinic B for FIP treatment");
+            req.setIdempotencyKey("key-replay");
+            when(transactionRepository.findByIdempotencyKey("key-replay")).thenReturn(Optional.of(savedTx(req)));
+
+            transactionService.submit(req, "john.doe");
+
+            verifyNoInteractions(auditLogService);
+        }
+
         @Test @DisplayName("stores the idempotency key on the created transaction")
         void submit_withIdempotencyKey_storesItOnTransaction() {
             TransactionRequest req = buildReq("Dispatched to clinic B for FIP treatment");
@@ -540,9 +570,14 @@ class TransactionServiceTest {
             when(transactionRepository.save(any())).thenReturn(tx);
             when(transactionMapper.toResponse(tx)).thenReturn(stubResponse(tx));
 
-            TransactionResponse res = transactionService.submitForUser(req, 1L);
+            when(userRepository.findByUsername("admin")).thenReturn(Optional.of(adminUser));
+
+            TransactionResponse res = transactionService.submitForUser(req, 1L, "admin");
 
             assertThat(res.getStatus()).isEqualTo("PENDING");
+            // Recorded against the target user's stock, but as performed by the admin who initiated it.
+            verify(auditLogService).record(eq(AuditLog.EntityType.TRANSACTION), eq(1L), eq(AuditLog.Action.CREATE),
+                    eq(regularUser), eq(medicine), eq(adminUser), isNull(), any());
             verify(medicineStockRepository).save(argThat(i -> i.getQuantity().compareTo(BigDecimal.valueOf(40)) == 0));
         }
 
@@ -551,7 +586,7 @@ class TransactionServiceTest {
             TransactionRequest req = buildReq("Dispatched to clinic B for FIP treatment");
             when(userRepository.findById(999L)).thenReturn(Optional.empty());
 
-            assertThatThrownBy(() -> transactionService.submitForUser(req, 999L))
+            assertThatThrownBy(() -> transactionService.submitForUser(req, 999L, "admin"))
                     .isInstanceOf(ResourceNotFoundException.class)
                     .hasMessageContaining("User").hasMessageContaining("999");
             verifyNoInteractions(medicineStockRepository);
@@ -564,7 +599,7 @@ class TransactionServiceTest {
             admin.setId(2L); admin.setUsername("admin"); admin.setRole(User.Role.ADMIN);
             when(userRepository.findById(2L)).thenReturn(Optional.of(admin));
 
-            assertThatThrownBy(() -> transactionService.submitForUser(req, 2L))
+            assertThatThrownBy(() -> transactionService.submitForUser(req, 2L, "admin"))
                     .isInstanceOf(IllegalArgumentException.class)
                     .hasMessageContaining("Admin user cannot hold medicine stock");
             verifyNoInteractions(medicineStockRepository, medicineRepository, transactionRepository);
@@ -1014,6 +1049,39 @@ class TransactionServiceTest {
             assertThat(res.getStatus()).isEqualTo("APPROVED");
         }
 
+        @Test @DisplayName("approving records an UPDATE audit entry with the PENDING-time snapshot as old value")
+        void approve_recordsUpdateAuditLog() {
+            when(transactionRepository.findById(1L)).thenReturn(Optional.of(pendingTx));
+            when(userRepository.findByUsername("admin")).thenReturn(Optional.of(adminUser));
+            when(transactionRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+            // Snapshot reflects the entity's status at the moment it's taken.
+            when(auditLogService.snapshotTransaction(pendingTx))
+                    .thenAnswer(inv -> "status=" + ((Transaction) inv.getArgument(0)).getStatus());
+
+            ApprovalRequest req = new ApprovalRequest(); req.setApproved(true);
+            transactionService.approve(1L, req, "admin");
+
+            verify(auditLogService).record(eq(AuditLog.EntityType.TRANSACTION), eq(1L), eq(AuditLog.Action.UPDATE),
+                    eq(regularUser), eq(medicine), eq(adminUser), eq("status=PENDING"), eq("status=APPROVED"));
+        }
+
+        @Test @DisplayName("rejecting records an UPDATE audit entry PENDING -> REJECTED")
+        void reject_recordsUpdateAuditLog() {
+            when(transactionRepository.findById(1L)).thenReturn(Optional.of(pendingTx));
+            when(userRepository.findByUsername("admin")).thenReturn(Optional.of(adminUser));
+            when(medicineStockRepository.findByUserIdAndMedicineIdAndMedicineStockType(1L, 1L, MedicineStock.MedicineStockType.REGULAR_MEDICINE_STOCK))
+                    .thenReturn(Optional.of(medicineStock));
+            when(transactionRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+            when(auditLogService.snapshotTransaction(pendingTx))
+                    .thenAnswer(inv -> "status=" + ((Transaction) inv.getArgument(0)).getStatus());
+
+            ApprovalRequest req = new ApprovalRequest(); req.setApproved(false);
+            transactionService.approve(1L, req, "admin");
+
+            verify(auditLogService).record(eq(AuditLog.EntityType.TRANSACTION), eq(1L), eq(AuditLog.Action.UPDATE),
+                    eq(regularUser), eq(medicine), eq(adminUser), eq("status=PENDING"), eq("status=REJECTED"));
+        }
+
         @Test @DisplayName("sets status REJECTED and restores medicineStock")
         void reject_valid_setsRejectedAndRestoresMedicineStock() {
             when(transactionRepository.findById(1L)).thenReturn(Optional.of(pendingTx));
@@ -1302,7 +1370,7 @@ class TransactionServiceTest {
                     .thenReturn(Optional.of(medicineStock));
             when(medicineStockRepository.save(any())).thenReturn(medicineStock);
 
-            transactionService.deleteTransaction(1L);
+            transactionService.deleteTransaction(1L, "admin");
 
             verify(medicineStockRepository).save(argThat(i -> i.getQuantity().compareTo(BigDecimal.valueOf(60)) == 0)); // 50+10
             verify(transactionRepository).delete(pendingTx);
@@ -1316,10 +1384,25 @@ class TransactionServiceTest {
                     .thenReturn(Optional.of(medicineStock));
             when(medicineStockRepository.save(any())).thenReturn(medicineStock);
 
-            transactionService.deleteTransaction(1L);
+            transactionService.deleteTransaction(1L, "admin");
 
             verify(medicineStockRepository).save(argThat(i -> i.getQuantity().compareTo(BigDecimal.valueOf(60)) == 0));
             verify(transactionRepository).delete(pendingTx);
+        }
+
+        @Test @DisplayName("records a DELETE audit entry performed by the admin, snapshotted before deletion")
+        void delete_recordsDeleteAuditLog() {
+            pendingTx.setStatus(TransactionStatus.REJECTED);
+            when(transactionRepository.findById(1L)).thenReturn(Optional.of(pendingTx));
+            when(userRepository.findByUsername("admin")).thenReturn(Optional.of(adminUser));
+            when(auditLogService.snapshotTransaction(pendingTx)).thenReturn("before-delete");
+
+            transactionService.deleteTransaction(1L, "admin");
+
+            var order = inOrder(auditLogService, transactionRepository);
+            order.verify(auditLogService).record(eq(AuditLog.EntityType.TRANSACTION), eq(1L), eq(AuditLog.Action.DELETE),
+                    eq(regularUser), eq(medicine), eq(adminUser), eq("before-delete"), isNull());
+            order.verify(transactionRepository).delete(pendingTx);
         }
 
         @Test @DisplayName("deletes REJECTED transaction without restoring medicineStock")
@@ -1327,7 +1410,7 @@ class TransactionServiceTest {
             pendingTx.setStatus(TransactionStatus.REJECTED);
             when(transactionRepository.findById(1L)).thenReturn(Optional.of(pendingTx));
 
-            transactionService.deleteTransaction(1L);
+            transactionService.deleteTransaction(1L, "admin");
 
             verify(medicineStockRepository, never()).save(any());
             verify(transactionRepository).delete(pendingTx);
@@ -1337,7 +1420,7 @@ class TransactionServiceTest {
         void delete_notFound_throwsResourceNotFound() {
             when(transactionRepository.findById(99L)).thenReturn(Optional.empty());
 
-            assertThatThrownBy(() -> transactionService.deleteTransaction(99L))
+            assertThatThrownBy(() -> transactionService.deleteTransaction(99L, "admin"))
                     .isInstanceOf(ResourceNotFoundException.class)
                     .hasMessageContaining("Transaction").hasMessageContaining("99");
         }
@@ -1373,6 +1456,8 @@ class TransactionServiceTest {
 
             verify(medicineStockRepository).save(argThat(i -> i.getQuantity().compareTo(BigDecimal.valueOf(60)) == 0)); // 50+10
             verify(transactionRepository).delete(pendingTx);
+            verify(auditLogService).record(eq(AuditLog.EntityType.TRANSACTION), eq(1L), eq(AuditLog.Action.DELETE),
+                    eq(regularUser), eq(medicine), eq(regularUser), any(), isNull());
         }
 
         @Test @DisplayName("throws AccessDeniedException when the transaction belongs to another user")

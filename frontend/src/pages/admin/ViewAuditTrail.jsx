@@ -3,12 +3,22 @@ import { Link } from 'react-router-dom';
 import * as api from '../../api/api';
 import MultiSelectDropdown from '../../components/MultiSelectDropdown';
 import { downloadRowsAsCsv } from '../../exportUtils';
+import { localDateStr } from '../../dateUtils';
 
-const todayStr = () => new Date().toISOString().slice(0, 10);
+const todayStr = () => localDateStr();
 const weekAgoStr = () => {
     const d = new Date();
     d.setDate(d.getDate() - 7);
-    return d.toISOString().slice(0, 10);
+    return localDateStr(d);
+};
+
+// Same label shape as AdminEditDispatch — several medicines share a name and differ only by
+// spec, so the name alone can't tell which one a row is about.
+const specLabel = (type, spec) => {
+    if (spec == null || spec === '') return '';
+    const n = Number(spec);
+    const s = Number.isFinite(n) ? String(n) : spec;
+    return type === 'VIAL' ? `${s} ml` : `${s} mg (10 Tablets)`;
 };
 
 const entityTypeLabel = (type) =>
@@ -63,7 +73,7 @@ export default function ViewAuditTrail() {
             entityTypeLabel(l.entityType),
             l.action || '',
             l.affectedUsername || '',
-            l.medicineName || '',
+            [l.medicineName, specLabel(l.medicineType, l.specification)].filter(Boolean).join(' '),
             l.oldValue || '',
             l.newValue || '',
             l.performedByUsername || '',
@@ -195,7 +205,12 @@ export default function ViewAuditTrail() {
                                                     </span>
                                                 </td>
                                                 <td>{l.affectedUsername}</td>
-                                                <td>{l.medicineName}</td>
+                                                <td>
+                                                    {l.medicineName}
+                                                    {specLabel(l.medicineType, l.specification) && (
+                                                        <><br /><small>{specLabel(l.medicineType, l.specification)}</small></>
+                                                    )}
+                                                </td>
                                                 <td>{l.oldValue || '—'}</td>
                                                 <td>{l.newValue || '—'}</td>
                                                 <td>{l.performedByUsername || '—'}</td>

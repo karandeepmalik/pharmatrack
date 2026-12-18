@@ -7,6 +7,7 @@ import ScreenshotUpload from '../../components/ScreenshotUpload';
 import useScreenshot from '../../hooks/useScreenshot';
 import MultiSelectDropdown from '../../components/MultiSelectDropdown';
 import { downloadRowsAsCsv } from '../../exportUtils';
+import { localDateStr } from '../../dateUtils';
 
 // One instance per edit row — a raw <input type="file" multiple> relied on the browser's own
 // multi-select gesture (easy to miss, and offered no preview/remove), so admins effectively
@@ -38,11 +39,11 @@ function EditScreenshotsField({ txId, onFilesChange }) {
     );
 }
 
-const todayStr = () => new Date().toISOString().slice(0, 10);
+const todayStr = () => localDateStr();
 const weekAgoStr = () => {
     const d = new Date();
     d.setDate(d.getDate() - 7);
-    return d.toISOString().slice(0, 10);
+    return localDateStr(d);
 };
 
 const specLabel = (type, spec) =>
