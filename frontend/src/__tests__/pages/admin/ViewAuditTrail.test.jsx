@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import ViewAuditTrail from '../../../pages/admin/ViewAuditTrail';
 import * as api from '../../../api/api';
 import { downloadRowsAsCsv } from '../../../exportUtils';
+import { localDateStr } from '../../../dateUtils';
 
 jest.mock('../../../api/api');
 jest.mock('../../../exportUtils', () => ({ downloadRowsAsCsv: jest.fn() }));
@@ -15,8 +16,9 @@ const LOG_UPDATE = {
     entityId: 42,
     action: 'UPDATE',
     affectedUsername: 'vasu',
-    medicineName: 'Shield FX Vial 10 ml',
+    medicineName: 'Shield FX Vial',
     specification: '10.0',
+    medicineType: 'VIAL',
     performedByUsername: 'admin',
     performedAt: '18 Dec 2026, 10:00 AM',
     oldValue: 'quantity=3.0, type=REDUCE',
@@ -61,6 +63,11 @@ describe('ViewAuditTrail — render', () => {
         renderPage();
         expect(screen.getByLabelText(/from date/i)).toBeInTheDocument();
         expect(screen.getByLabelText(/to date/i)).toBeInTheDocument();
+    });
+
+    test('defaults "To" to today in local time, not the UTC date', () => {
+        renderPage();
+        expect(screen.getByLabelText(/to date/i)).toHaveValue(localDateStr());
     });
 
     test('does not show results before search', () => {
@@ -116,6 +123,22 @@ describe('ViewAuditTrail — table content', () => {
         expect(screen.getByText('CREATE')).toBeInTheDocument();
     });
 
+    test('shows the medicine spec under the medicine name', async () => {
+        const tabletEdit = {
+            ...LOG_CREATE, id: 3, action: 'UPDATE', affectedUsername: 'karan',
+            medicineName: 'Shield FX', medicineType: 'TABLET', specification: '50.0',
+            oldValue: 'medicine=Shield FX 25 mg (10 Tablets)', newValue: 'medicine=Shield FX 50 mg (10 Tablets)',
+        };
+        api.getAuditLogs.mockResolvedValue({ data: [LOG_UPDATE, tabletEdit] });
+        renderPage();
+        await userEvent.click(screen.getByRole('button', { name: /search/i }));
+
+        const vialRow = (await screen.findByText('vasu')).closest('tr');
+        expect(vialRow).toHaveTextContent('10 ml');
+        const tabletRow = screen.getByText('karan').closest('tr');
+        expect(tabletRow).toHaveTextContent('50 mg (10 Tablets)');
+    });
+
     test('shows a dash for a null oldValue (CREATE entries)', async () => {
         api.getAuditLogs.mockResolvedValue({ data: [LOG_CREATE] });
         renderPage();
@@ -124,6 +147,21 @@ describe('ViewAuditTrail — table content', () => {
         await waitFor(() => expect(screen.getByRole('table')).toBeInTheDocument());
         const row = screen.getByText('riona').closest('tr');
         expect(row).toHaveTextContent('—');
+    });
+});
+
+describe('ViewAuditTrail — negative stock alerts', () => {
+    test('renders ALERT rows with their message', async () => {
+        api.getAuditLogs.mockResolvedValue({ data: [{
+            ...LOG_CREATE, id: 9, action: 'ALERT', affectedUsername: 'vasu',
+            oldValue: null,
+            newValue: "NEGATIVE STOCK: vasu's FIP Shield Vial 10 ml (REGULAR_MEDICINE_STOCK) is now -2 after a REDUCE adjustment (#5)",
+        }] });
+        renderPage();
+        await userEvent.click(screen.getByRole('button', { name: /search/i }));
+
+        expect(await screen.findByText('ALERT')).toBeInTheDocument();
+        expect(screen.getByText(/NEGATIVE STOCK: vasu's/)).toBeInTheDocument();
     });
 });
 
@@ -139,5 +177,6 @@ describe('ViewAuditTrail — download excel', () => {
         const [, rows, filename] = downloadRowsAsCsv.mock.calls[0];
         expect(filename).toBe('audit-trail');
         expect(rows[0]).toContain('vasu');
+        expect(rows[0]).toContain('Shield FX Vial 10 ml');
     });
 });

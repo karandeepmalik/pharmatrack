@@ -2,6 +2,7 @@ package com.pharma.medicinestock.service;
 
 import com.pharma.medicinestock.dto.AuditLogResponse;
 import com.pharma.medicinestock.entity.*;
+import com.pharma.medicinestock.entity.Transaction.TransactionStatus;
 import com.pharma.medicinestock.repository.AuditLogRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -105,24 +106,77 @@ class AuditLogServiceTest {
     class SnapshotTransaction {
 
         @Test
-        @DisplayName("includes user, medicine, quantity, stock type, payment status and price")
+        @DisplayName("includes user, medicine with spec, quantity, stock type, status, payment, price, notes")
         void formatsAllFields() {
             Transaction tx = Transaction.builder()
                     .submittedBy(user).medicine(medicine).quantity(BigDecimal.valueOf(2))
                     .medicineStockType(MedicineStock.MedicineStockType.REGULAR_MEDICINE_STOCK)
+                    .status(TransactionStatus.APPROVED)
                     .paymentStatus(Transaction.PaymentStatus.PAID).pricePerUnit(4000)
+                    .notes("Sent to clinic B")
                     .build();
             tx.setSubmittedAt(LocalDateTime.of(2026, 12, 16, 0, 0));
 
             String snapshot = auditLogService.snapshotTransaction(tx);
 
             assertThat(snapshot).contains("user=vasu")
-                    .contains("medicine=Shield FX Vial 10 ml")
+                    .contains("medicine=Shield FX Vial 10 ml 10 ml,")
                     .contains("quantity=2")
                     .contains("stockType=REGULAR_MEDICINE_STOCK")
+                    .contains("status=APPROVED")
                     .contains("paymentStatus=PAID")
                     .contains("pricePerUnit=4000")
-                    .contains("submittedAt=2026-12-16");
+                    .contains("submittedAt=2026-12-16")
+                    .contains("screenshots=0")
+                    .contains("notes=\"Sent to clinic B\"");
+        }
+
+        @Test
+        @DisplayName("re-pointing a dispatch to another spec of the same-named medicine shows in the snapshot")
+        void specChangeIsVisible() {
+            Medicine tablet25 = Medicine.builder().id(2L).name("Shield FX")
+                    .type(Medicine.MedicineType.TABLET).specification(25.0).build();
+            Medicine tablet50 = Medicine.builder().id(3L).name("Shield FX")
+                    .type(Medicine.MedicineType.TABLET).specification(50.0).build();
+            Transaction tx = Transaction.builder()
+                    .submittedBy(user).medicine(tablet25).quantity(BigDecimal.ONE)
+                    .status(TransactionStatus.PENDING).notes("Spec correction").build();
+
+            String before = auditLogService.snapshotTransaction(tx);
+            tx.setMedicine(tablet50);
+            String after = auditLogService.snapshotTransaction(tx);
+
+            assertThat(before).contains("medicine=Shield FX 25 mg (10 Tablets),");
+            assertThat(after).contains("medicine=Shield FX 50 mg (10 Tablets),");
+            assertThat(before).isNotEqualTo(after);
+        }
+
+        @Test
+        @DisplayName("explicit screenshot count overrides the entity's in-memory collection")
+        void explicitScreenshotCount() {
+            Transaction tx = Transaction.builder()
+                    .submittedBy(user).medicine(medicine).quantity(BigDecimal.ONE)
+                    .status(TransactionStatus.PENDING).notes("Two proofs").build();
+
+            assertThat(auditLogService.snapshotTransaction(tx, 2)).contains("screenshots=2");
+        }
+    }
+
+    @Nested
+    @DisplayName("record")
+    class RecordTruncation {
+
+        @Test
+        @DisplayName("values longer than the 1000-char column are truncated instead of failing the write")
+        void truncatesLongValues() {
+            String longValue = "x".repeat(1500);
+            auditLogService.record(AuditLog.EntityType.TRANSACTION, 1L, AuditLog.Action.UPDATE,
+                    user, medicine, admin, longValue, "short");
+
+            ArgumentCaptor<AuditLog> captor = ArgumentCaptor.forClass(AuditLog.class);
+            verify(auditLogRepository).save(captor.capture());
+            assertThat(captor.getValue().getOldValue()).hasSize(1000).endsWith("…");
+            assertThat(captor.getValue().getNewValue()).isEqualTo("short");
         }
     }
 
@@ -152,6 +206,8 @@ class AuditLogServiceTest {
             assertThat(dto.getAction()).isEqualTo("UPDATE");
             assertThat(dto.getAffectedUsername()).isEqualTo("vasu");
             assertThat(dto.getMedicineName()).isEqualTo("Shield FX Vial 10 ml");
+            assertThat(dto.getMedicineType()).isEqualTo("VIAL");
+            assertThat(dto.getSpecification()).isEqualTo("10.0");
             assertThat(dto.getPerformedByUsername()).isEqualTo("admin");
             assertThat(dto.getOldValue()).isEqualTo("quantity=3.0");
             assertThat(dto.getNewValue()).isEqualTo("quantity=4.0");

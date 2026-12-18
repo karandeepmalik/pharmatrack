@@ -83,7 +83,31 @@ public class CurrentStockCalculator {
         return settled;
     }
 
-    private static String bucketKey(Long medicineId, MedicineStock.MedicineStockType type) {
+    /**
+     * Net ledger quantity for one bucket — every adjustment minus every non-rejected dispatch up
+     * to now, in-transit stock included and, unlike {@link #settledQuantitiesForUser}, NOT
+     * clamped at zero. Exists to detect a bucket that has actually gone negative (an exceptional
+     * condition the audit trail records), which the clamped settled figure would hide as 0.
+     */
+    @Transactional(readOnly = true)
+    public BigDecimal netQuantity(Long userId, Long medicineId, MedicineStock.MedicineStockType type) {
+        LocalDateTime now = LocalDateTime.now(IST);
+        String key = bucketKey(medicineId, type);
+        BigDecimal net = BigDecimal.ZERO;
+        for (MedicineStockAdjustment adj : medicineStockAdjustmentRepository.findAllUpToForUser(userId, now)) {
+            if (!key.equals(bucketKey(adj.getMedicine().getId(), adj.getMedicineStockType()))) continue;
+            net = "ADD".equals(adj.getAdjustmentType()) ? net.add(adj.getQuantity()) : net.subtract(adj.getQuantity());
+        }
+        for (Transaction tx : transactionRepository.findNonRejectedSubmittedUpToForUser(
+                userId, Transaction.TransactionStatus.REJECTED, now)) {
+            if (!key.equals(bucketKey(tx.getMedicine().getId(), tx.getMedicineStockType()))) continue;
+            net = net.subtract(tx.getQuantity());
+        }
+        return net;
+    }
+
+    /** The map key {@link #settledQuantitiesForUser} uses for a (medicine, stock type) bucket. */
+    public static String bucketKey(Long medicineId, MedicineStock.MedicineStockType type) {
         return medicineId + "|" + (type != null ? type.name() : MedicineStock.MedicineStockType.REGULAR_MEDICINE_STOCK.name());
     }
 }

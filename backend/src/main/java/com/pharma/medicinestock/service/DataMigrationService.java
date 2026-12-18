@@ -42,6 +42,7 @@ public class DataMigrationService {
         addIdempotencyKeyColumn();
         addPaymentStatusColumn();
         createAuditLogsTable();
+        dropAuditLogsEnumCheckConstraints();
     }
 
     /** ddl-auto=validate in prod won't create this new column — add it if missing. */
@@ -379,6 +380,30 @@ public class DataMigrationService {
             log.info("DataMigration: transaction_screenshots table ensured");
         } catch (Exception e) {
             log.debug("DataMigration: transaction_screenshots table skipped — {}", e.getMessage());
+        }
+    }
+
+    /**
+     * Where Hibernate itself created audit_logs (ddl-auto=update/create, i.e. local dev), it
+     * added CHECK constraints pinning action/entity_type to the enum values of that build, which
+     * would reject any value added later (e.g. the ALERT action). Prod's table comes from
+     * createAuditLogsTable()'s raw SQL and has none, so there this finds nothing and does nothing.
+     * Looked up first rather than blindly altering, same reason as the other guarded migrations.
+     */
+    private void dropAuditLogsEnumCheckConstraints() {
+        try {
+            List<String> names = jdbc.queryForList(
+                "SELECT con.conname FROM pg_constraint con " +
+                "JOIN pg_class rel ON rel.oid = con.conrelid " +
+                "WHERE rel.relname = 'audit_logs' AND con.contype = 'c' " +
+                "AND con.conname IN ('audit_logs_action_check', 'audit_logs_entity_type_check')",
+                String.class);
+            for (String name : names) {
+                jdbc.execute("ALTER TABLE audit_logs DROP CONSTRAINT IF EXISTS \"" + name + "\"");
+                log.info("DataMigration: dropped check constraint '{}' on audit_logs", name);
+            }
+        } catch (Exception e) {
+            log.debug("DataMigration: audit_logs check constraint drop skipped — {}", e.getMessage());
         }
     }
 

@@ -3,12 +3,22 @@ import { Link } from 'react-router-dom';
 import * as api from '../../api/api';
 import MultiSelectDropdown from '../../components/MultiSelectDropdown';
 import { downloadRowsAsCsv } from '../../exportUtils';
+import { localDateStr } from '../../dateUtils';
 
-const todayStr = () => new Date().toISOString().slice(0, 10);
+const todayStr = () => localDateStr();
 const weekAgoStr = () => {
     const d = new Date();
     d.setDate(d.getDate() - 7);
-    return d.toISOString().slice(0, 10);
+    return localDateStr(d);
+};
+
+// Same label shape as AdminEditDispatch — several medicines share a name and differ only by
+// spec, so the name alone can't tell which one a row is about.
+const specLabel = (type, spec) => {
+    if (spec == null || spec === '') return '';
+    const n = Number(spec);
+    const s = Number.isFinite(n) ? String(n) : spec;
+    return type === 'VIAL' ? `${s} ml` : `${s} mg (10 Tablets)`;
 };
 
 const entityTypeLabel = (type) =>
@@ -63,7 +73,7 @@ export default function ViewAuditTrail() {
             entityTypeLabel(l.entityType),
             l.action || '',
             l.affectedUsername || '',
-            l.medicineName || '',
+            [l.medicineName, specLabel(l.medicineType, l.specification)].filter(Boolean).join(' '),
             l.oldValue || '',
             l.newValue || '',
             l.performedByUsername || '',
@@ -79,7 +89,7 @@ export default function ViewAuditTrail() {
             </div>
 
             <div role="note" className="alert" style={{ background: '#fff8e1', borderColor: '#f9a825', marginBottom: '1rem' }}>
-                Every create, edit and delete made to a medicine stock adjustment or dispatch record, with who made it and the before/after values.
+                Every create, edit and delete made to a medicine stock adjustment or dispatch record, with who made it and the before/after values. ALERT rows flag a change that left a user's stock negative.
             </div>
 
             {error && <div role="alert" className="alert alert-error">{error}</div>}
@@ -147,6 +157,7 @@ export default function ViewAuditTrail() {
                                         { value: 'CREATE', label: 'Create' },
                                         { value: 'UPDATE', label: 'Update' },
                                         { value: 'DELETE', label: 'Delete' },
+                                        { value: 'ALERT', label: 'Negative Stock Alert' },
                                     ]}
                                     selected={actionFilter}
                                     onChange={setActionFilter}
@@ -189,13 +200,18 @@ export default function ViewAuditTrail() {
                                                 <td>
                                                     <span className={`status-badge ${
                                                         l.action === 'CREATE' ? 'badge-approved'
-                                                            : l.action === 'DELETE' ? 'badge-rejected' : 'badge-pending'
+                                                            : (l.action === 'DELETE' || l.action === 'ALERT') ? 'badge-rejected' : 'badge-pending'
                                                     }`}>
                                                         {l.action}
                                                     </span>
                                                 </td>
                                                 <td>{l.affectedUsername}</td>
-                                                <td>{l.medicineName}</td>
+                                                <td>
+                                                    {l.medicineName}
+                                                    {specLabel(l.medicineType, l.specification) && (
+                                                        <><br /><small>{specLabel(l.medicineType, l.specification)}</small></>
+                                                    )}
+                                                </td>
                                                 <td>{l.oldValue || '—'}</td>
                                                 <td>{l.newValue || '—'}</td>
                                                 <td>{l.performedByUsername || '—'}</td>

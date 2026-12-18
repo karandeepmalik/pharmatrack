@@ -4,12 +4,13 @@ import * as api from '../../api/api';
 import { medicineStockTypeLabel, medicineOptionLabel } from '../../constants';
 import MultiSelectDropdown from '../../components/MultiSelectDropdown';
 import { downloadRowsAsCsv } from '../../exportUtils';
+import { localDateStr } from '../../dateUtils';
 
-const todayStr = () => new Date().toISOString().slice(0, 10);
+const todayStr = () => localDateStr();
 const weekAgoStr = () => {
     const d = new Date();
     d.setDate(d.getDate() - 7);
-    return d.toISOString().slice(0, 10);
+    return localDateStr(d);
 };
 
 const specLabel = (type, spec) =>

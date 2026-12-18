@@ -1,7 +1,8 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { localDateStr } from './dateUtils';
 
-const dateStamp = () => new Date().toISOString().slice(0, 10);
+const dateStamp = () => localDateStr();
 
 /**
  * Downloads a plain-text report (the same string shown in the on-screen <pre> block) as a

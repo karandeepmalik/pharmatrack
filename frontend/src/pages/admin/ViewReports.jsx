@@ -7,6 +7,7 @@ import StockRunwayReport from './StockRunwayReport';
 import MultiSelectDropdown from '../../components/MultiSelectDropdown';
 import { medicineOptionLabel } from '../../constants';
 import { downloadTextReportAsPdf } from '../../exportUtils';
+import { localDateStr } from '../../dateUtils';
 
 const REPORTS = [
     { value: '', label: '-- Select a Report --' },
@@ -20,7 +21,7 @@ const REPORTS = [
 ];
 
 // Default date = today in YYYY-MM-DD
-const todayStr = () => new Date().toISOString().slice(0, 10);
+const todayStr = () => localDateStr();
 
 export default function ViewReports() {
     const [selected, setSelected] = useState('');

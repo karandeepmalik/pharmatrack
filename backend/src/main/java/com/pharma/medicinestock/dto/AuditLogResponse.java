@@ -10,6 +10,7 @@ public class AuditLogResponse {
     private String affectedUsername;
     private String medicineName;
     private String specification;
+    private String medicineType;
     private String performedByUsername;
     private String performedAt;
     private String oldValue;

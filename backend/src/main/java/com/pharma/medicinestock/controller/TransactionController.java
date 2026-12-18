@@ -86,14 +86,15 @@ public class TransactionController {
             @RequestParam(value = "submittedDate", required = false)
                 @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate submittedDate,
             @RequestParam(value = "idempotencyKey", required = false) String idempotencyKey,
-            @RequestParam(value = "paymentStatus", required = false) String paymentStatus) throws IOException {
+            @RequestParam(value = "paymentStatus", required = false) String paymentStatus,
+            @AuthenticationPrincipal UserDetails userDetails) throws IOException {
 
         TransactionRequest req = buildRequest(medicineId, quantity, notes, screenshots, pricePerUnit, medicineStockType);
         req.setSubmittedDate(submittedDate);
         req.setIdempotencyKey(idempotencyKey);
         req.setPaymentStatus(paymentStatus);
         return ResponseEntity.status(org.springframework.http.HttpStatus.CREATED)
-                .body(transactionService.submitForUser(req, userId));
+                .body(transactionService.submitForUser(req, userId, userDetails.getUsername()));
     }
 
     @GetMapping
@@ -183,8 +184,9 @@ public class TransactionController {
 
     @DeleteMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<Void> delete(@PathVariable Long id) {
-        transactionService.deleteTransaction(id);
+    public ResponseEntity<Void> delete(@PathVariable Long id,
+                                       @AuthenticationPrincipal UserDetails userDetails) {
+        transactionService.deleteTransaction(id, userDetails.getUsername());
         return ResponseEntity.noContent().build();
     }
 

@@ -3,6 +3,7 @@ import { NOTES_CONSTRAINTS, PAYMENT_STATUSES, paymentStatusLabel } from '../cons
 import useScreenshot from '../hooks/useScreenshot';
 import ScreenshotUpload from './ScreenshotUpload';
 import TransactionPreview from './TransactionPreview';
+import { localDateStr } from '../dateUtils';
 
 function getOrCreatePendingIdempotencyKey(storageKey) {
   let key = sessionStorage.getItem(storageKey);
@@ -58,7 +59,7 @@ export default function DispatchForm({
   const [priceOverride, setPriceOverride] = useState('');
 
   // ── Dispatch date ────────────────────────────────────────────────────
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDateStr();
   const [dispatchDate, setDispatchDate] = useState(today);
 
   // ── Notes ────────────────────────────────────────────────────────────
@@ -202,7 +203,7 @@ export default function DispatchForm({
     setSelectedPharma(''); setSelectedType(''); setSelectedSpec('');
     setQuantity(''); setNotes(''); setPriceOverride('');
     setPaymentStatus('PAID');
-    setDispatchDate(new Date().toISOString().slice(0, 10));
+    setDispatchDate(localDateStr());
     screenshot.clearAll();
 
     try {

@@ -2936,6 +2936,55 @@ async function run() {
     assert(r.data.status === 'APPROVED', `Expected APPROVED, got ${r.data.status}`);
   });
 
+  // ── Audit trail covers a dispatch's whole lifecycle, not just admin field edits ──────────
+  const auditToday = istDateString(new Date());
+  const dispatchAudit = async (txId) => {
+    const r = await apiGet(`${API}/audit-logs?from=${auditToday}&to=${auditToday}`, adminToken);
+    assert(r.status === 200, `Expected 200 from /audit-logs, got ${r.status}`);
+    return r.data.filter(l => l.entityType === 'TRANSACTION' && l.entityId === txId);
+  };
+
+  await test('Audit trail records the admin-on-behalf dispatch CREATE, attributed to the admin', async () => {
+    const logs = await dispatchAudit(adminOnBehalfTxId);
+    const create = logs.find(l => l.action === 'CREATE');
+    assert(create, `No CREATE audit entry for tx ${adminOnBehalfTxId}: ${JSON.stringify(logs)}`);
+    assert(create.affectedUsername === 'john.doe', `Expected affected user john.doe, got ${create.affectedUsername}`);
+    assert(create.performedByUsername === 'admin', `Expected performed by admin, got ${create.performedByUsername}`);
+    assert(create.oldValue === null && /status=PENDING/.test(create.newValue),
+      `Unexpected CREATE values: ${create.oldValue} -> ${create.newValue}`);
+  });
+
+  await test('Audit trail records the approval as an UPDATE from PENDING to APPROVED', async () => {
+    const logs = await dispatchAudit(adminOnBehalfTxId);
+    const approval = logs.find(l => l.action === 'UPDATE' && /status=APPROVED/.test(l.newValue || ''));
+    assert(approval, `No approval UPDATE audit entry: ${JSON.stringify(logs)}`);
+    assert(/status=PENDING/.test(approval.oldValue), `Expected old status PENDING, got ${approval.oldValue}`);
+  });
+
+  let auditDeleteTxId;
+  await test('[SETUP] john.doe submits a dispatch to delete for the audit DELETE check', async () => {
+    const r = await apiPostForm(`${API}/transactions`, {
+      medicineId: String(adjustMedicineId),
+      quantity: '1',
+      notes: 'E2E audit trail test — to be deleted by its owner',
+      medicineStockType: 'REGULAR_MEDICINE_STOCK',
+      screenshots: [makeFakePng('AD1')],
+    }, userToken);
+    assert(r.status === 201, `Expected 201, got ${r.status}: ${JSON.stringify(r.data)}`);
+    auditDeleteTxId = r.data.id;
+  });
+
+  await test('Audit trail records a user deleting their own pending dispatch as a DELETE', async () => {
+    const del = await apiDelete(`${API}/transactions/my/${auditDeleteTxId}`, userToken);
+    assert(del.status === 204, `Expected 204, got ${del.status}`);
+    const logs = await dispatchAudit(auditDeleteTxId);
+    const deletion = logs.find(l => l.action === 'DELETE');
+    assert(deletion, `No DELETE audit entry for tx ${auditDeleteTxId}: ${JSON.stringify(logs)}`);
+    assert(deletion.performedByUsername === 'john.doe', `Expected performed by john.doe, got ${deletion.performedByUsername}`);
+    assert(deletion.newValue === null && /notes="E2E audit trail test/.test(deletion.oldValue),
+      `Unexpected DELETE values: ${deletion.oldValue} -> ${deletion.newValue}`);
+  });
+
   await test('[TEARDOWN] Removes the leftover allocation from admin-add-user-dispatch test', async () => {
     const r = await apiPost(`${API}/medicine-stock/adjust`, {
       userId: johnId,
@@ -2954,6 +3003,91 @@ async function run() {
     const restored = inv ? inv.quantity : 0;
     assert(Math.abs(restored - addUserDispatchRegularBefore) < 0.001,
       `Expected ${addUserDispatchRegularBefore}, got ${restored}`);
+  });
+
+  // ── Low-stock alerts (Atif + Dhairya at 5 or below) and negative-stock audit ─────────
+  // Uses a throwaway "Atif" user — the alert groups are keyed to production usernames, which
+  // the local seed doesn't have. Skipped entirely if an Atif already exists (e.g. against prod),
+  // so this never touches a real field user's stock.
+  let alertUserId = null;
+  const alertToday = istDateString(new Date());
+  const atifAlertFor = async (medicineId) => {
+    const r = await apiGet(`${API}/stock-alerts`, adminToken);
+    assert(r.status === 200, `Expected 200 from /stock-alerts, got ${r.status}`);
+    return r.data.find(a => a.groupLabel === 'Atif + Dhairya' && a.medicineId === medicineId);
+  };
+
+  await test('[SETUP] Create a temporary "Atif" user for the stock-alert tests (or skip if one exists)', async () => {
+    const users = await apiGet(`${API}/users`, adminToken);
+    if (users.data.some(u => u.username.toLowerCase() === 'atif')) return;
+    const r = await apiPost(`${API}/users`, {
+      username: 'Atif', email: `atif_${Date.now()}@e2e.test`,
+      fullName: 'E2E Alert Test', password: 'TestPass1!', role: 'USER',
+    }, adminToken);
+    assert(r.status === 201, `Expected 201, got ${r.status}: ${JSON.stringify(r.data)}`);
+    alertUserId = r.data.id;
+  });
+
+  await test('Non-admin cannot read stock alerts (401/403)', async () => {
+    const r = await apiGet(`${API}/stock-alerts`, userToken);
+    assert(r.status === 401 || r.status === 403, `Expected 401 or 403, got ${r.status}`);
+  });
+
+  await test('Stock alert fires when Atif + Dhairya combined stock of a spec is 5 or below', async () => {
+    if (!alertUserId) return;
+    const add = await apiPost(`${API}/medicine-stock/adjust`, {
+      userId: alertUserId, medicineId: adjustMedicineId, adjustmentType: 'ADD', quantity: 5,
+      note: 'E2E stock alert test — 5 units, exactly at threshold',
+    }, adminToken);
+    assert(add.status === 200, `ADD failed: ${add.status} ${JSON.stringify(add.data)}`);
+    const alert = await atifAlertFor(adjustMedicineId);
+    assert(alert, 'Expected an Atif + Dhairya alert at exactly 5 units');
+    assert(Math.abs(alert.combinedQuantity - 5) < 0.001, `Expected combined 5, got ${alert.combinedQuantity}`);
+    assert(Number(alert.threshold) === 5, `Expected threshold 5, got ${alert.threshold}`);
+    assert(alert.members.some(m => m.username === 'Atif'), `Atif missing from members: ${JSON.stringify(alert.members)}`);
+  });
+
+  await test('Stock alert clears once combined stock is above 5', async () => {
+    if (!alertUserId) return;
+    const add = await apiPost(`${API}/medicine-stock/adjust`, {
+      userId: alertUserId, medicineId: adjustMedicineId, adjustmentType: 'ADD', quantity: 0.5,
+      note: 'E2E stock alert test — top up above threshold',
+    }, adminToken);
+    assert(add.status === 200, `ADD failed: ${add.status}`);
+    assert(!(await atifAlertFor(adjustMedicineId)), 'Alert should be gone at 5.5 units');
+  });
+
+  await test('An adjustment edit that leaves stock negative records a NEGATIVE STOCK alert in the audit trail', async () => {
+    if (!alertUserId) return;
+    // Reserve all 5.5 units with a pending dispatch, then shrink the original ADD from 5 to 1:
+    // net becomes 1 + 0.5 - 5.5 = -4.
+    const sub = await apiPostForm(`${API}/transactions/admin`, {
+      userId: String(alertUserId), medicineId: String(adjustMedicineId), quantity: '5.5',
+      notes: 'E2E negative stock test — reserves the whole allocation',
+      medicineStockType: 'REGULAR_MEDICINE_STOCK', screenshots: [makeFakePng('NS1')],
+    }, adminToken);
+    assert(sub.status === 201, `Dispatch failed: ${sub.status} ${JSON.stringify(sub.data)}`);
+
+    const adjs = await apiGet(`${API}/medicine-stock/adjustments?from=${alertToday}&to=${alertToday}`, adminToken);
+    const adj = adjs.data.find(a => a.userId === alertUserId && a.note === 'E2E stock alert test — 5 units, exactly at threshold');
+    assert(adj, 'Could not find the 5-unit ADD adjustment');
+    const edit = await apiPatch(`${API}/medicine-stock/adjustments/${adj.id}`,
+      { note: 'E2E negative stock test — shrunk to 1', quantity: 1 }, adminToken);
+    assert(edit.status === 200, `Edit failed: ${edit.status} ${JSON.stringify(edit.data)}`);
+
+    const logs = await apiGet(`${API}/audit-logs?from=${alertToday}&to=${alertToday}`, adminToken);
+    const alert = logs.data.find(l => l.action === 'ALERT' && l.entityType === 'MEDICINE_STOCK_ADJUSTMENT' && l.entityId === adj.id);
+    assert(alert, `No ALERT audit entry for adjustment ${adj.id}`);
+    assert(/NEGATIVE STOCK: Atif's .* is now -4 after an edit of adjustment/.test(alert.newValue),
+      `Unexpected alert text: ${alert.newValue}`);
+    assert(alert.performedByUsername === 'admin', `Expected admin, got ${alert.performedByUsername}`);
+  });
+
+  await test('[TEARDOWN] Delete the temporary "Atif" user (removes its stock, dispatches and alerts)', async () => {
+    if (!alertUserId) return;
+    const r = await apiDelete(`${API}/users/${alertUserId}`, adminToken);
+    assert(r.status === 204, `Expected 204, got ${r.status}`);
+    assert(!(await atifAlertFor(adjustMedicineId)), 'Alert should be gone once the user is deleted');
   });
 
   // ── Summary ───────────────────────────────────────────────────────────
