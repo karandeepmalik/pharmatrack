@@ -2,6 +2,7 @@ package com.pharma.medicinestock.service;
 import com.pharma.medicinestock.dto.*;
 import com.pharma.medicinestock.entity.User;
 import com.pharma.medicinestock.exception.ResourceNotFoundException;
+import com.pharma.medicinestock.repository.AuditLogRepository;
 import com.pharma.medicinestock.repository.MedicineStockAdjustmentRepository;
 import com.pharma.medicinestock.repository.MedicineStockRepository;
 import com.pharma.medicinestock.repository.TransactionRepository;
@@ -17,6 +18,7 @@ public class UserService {
     private final MedicineStockRepository medicineStockRepository;
     private final TransactionRepository transactionRepository;
     private final MedicineStockAdjustmentRepository adjustmentRepository;
+    private final AuditLogRepository auditLogRepository;
     private final PasswordEncoder passwordEncoder;
     @Transactional
     public UserResponse register(RegisterRequest req){
@@ -64,6 +66,8 @@ public class UserService {
         adjustmentRepository.nullifyAdjustedBy(id);
         adjustmentRepository.deleteByUserId(id);
         medicineStockRepository.deleteByUserId(id);
+        auditLogRepository.nullifyPerformedBy(id);
+        auditLogRepository.deleteByAffectedUserId(id);
         userRepository.delete(u);
     }
     @Transactional

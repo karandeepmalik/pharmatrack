@@ -232,7 +232,8 @@ public class TransactionController {
             @RequestParam(value = "screenshots", required = false) List<MultipartFile> screenshots,
             @RequestParam(value = "paymentStatus", required = false) String paymentStatus,
             @RequestParam(value = "userId", required = false) Long userId,
-            @RequestParam(value = "medicineId", required = false) Long medicineId)
+            @RequestParam(value = "medicineId", required = false) Long medicineId,
+            @AuthenticationPrincipal UserDetails userDetails)
             throws IOException {
         // Encoding here, not in the service, mirrors submit()/buildRequest() — screenshot
         // compression is an HTTP-boundary concern (MultipartFile), not business logic.
@@ -240,7 +241,7 @@ public class TransactionController {
         // exactly this endpoint's "screenshots omitted -> leave existing ones alone" contract.
         List<String[]> encodedScreenshots = screenshotProcessor.encodeAll(screenshots);
         return ResponseEntity.ok(
-                transactionService.updateTransaction(id, notes, quantity, medicineStockType, pricePerUnit, submittedDate, encodedScreenshots, paymentStatus, userId, medicineId));
+                transactionService.updateTransaction(id, notes, quantity, medicineStockType, pricePerUnit, submittedDate, encodedScreenshots, paymentStatus, userId, medicineId, userDetails.getUsername()));
     }
 
     // ── Assembly helper (no logic — only construction) ─────────────────

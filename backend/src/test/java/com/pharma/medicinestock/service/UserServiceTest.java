@@ -4,6 +4,7 @@ import com.pharma.medicinestock.dto.RegisterRequest;
 import com.pharma.medicinestock.dto.UserResponse;
 import com.pharma.medicinestock.entity.User;
 import com.pharma.medicinestock.exception.ResourceNotFoundException;
+import com.pharma.medicinestock.repository.AuditLogRepository;
 import com.pharma.medicinestock.repository.MedicineStockAdjustmentRepository;
 import com.pharma.medicinestock.repository.MedicineStockRepository;
 import com.pharma.medicinestock.repository.TransactionRepository;
@@ -31,6 +32,7 @@ class UserServiceTest {
     @Mock MedicineStockRepository medicineStockRepository;
     @Mock TransactionRepository transactionRepository;
     @Mock MedicineStockAdjustmentRepository adjustmentRepository;
+    @Mock AuditLogRepository auditLogRepository;
     @Mock PasswordEncoder passwordEncoder;
 
     @InjectMocks UserService userService;
@@ -58,6 +60,8 @@ class UserServiceTest {
             verify(adjustmentRepository).nullifyAdjustedBy(2L);
             verify(adjustmentRepository).deleteByUserId(2L);
             verify(medicineStockRepository).deleteByUserId(2L);
+            verify(auditLogRepository).nullifyPerformedBy(2L);
+            verify(auditLogRepository).deleteByAffectedUserId(2L);
             verify(userRepository).delete(user);
         }
 
@@ -68,14 +72,14 @@ class UserServiceTest {
             assertThatThrownBy(() -> userService.deleteUser(999L))
                     .isInstanceOf(ResourceNotFoundException.class);
 
-            verifyNoInteractions(transactionRepository, medicineStockRepository);
+            verifyNoInteractions(transactionRepository, medicineStockRepository, auditLogRepository);
             verify(userRepository, never()).delete(any());
         }
 
         @Test
         void deletionOrderIsCorrect() {
             when(userRepository.findById(2L)).thenReturn(Optional.of(user));
-            var order = inOrder(transactionRepository, adjustmentRepository, medicineStockRepository, userRepository);
+            var order = inOrder(transactionRepository, adjustmentRepository, medicineStockRepository, auditLogRepository, userRepository);
 
             userService.deleteUser(2L);
 
@@ -84,6 +88,8 @@ class UserServiceTest {
             order.verify(adjustmentRepository).nullifyAdjustedBy(2L);
             order.verify(adjustmentRepository).deleteByUserId(2L);
             order.verify(medicineStockRepository).deleteByUserId(2L);
+            order.verify(auditLogRepository).nullifyPerformedBy(2L);
+            order.verify(auditLogRepository).deleteByAffectedUserId(2L);
             order.verify(userRepository).delete(user);
         }
     }

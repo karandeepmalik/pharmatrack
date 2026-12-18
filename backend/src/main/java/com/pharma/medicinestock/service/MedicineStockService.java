@@ -23,6 +23,7 @@ public class MedicineStockService {
     private final UserRepository userRepository;
     private final MedicineRepository medicineRepository;
     private final CurrentStockCalculator currentStockCalculator;
+    private final AuditLogService auditLogService;
 
     private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
 
@@ -66,7 +67,7 @@ public class MedicineStockService {
             : LocalDateTime.now(IST);
 
         User adjustedBy = userRepository.findByUsername(adjustedByUsername).orElse(null);
-        medicineStockAdjustmentRepository.save(MedicineStockAdjustment.builder()
+        MedicineStockAdjustment saved = medicineStockAdjustmentRepository.save(MedicineStockAdjustment.builder()
             .user(user)
             .medicine(medicine)
             .quantity(req.getQuantity())
@@ -80,6 +81,9 @@ public class MedicineStockService {
             .adjustedAt(adjustedAt)
             .adjustedBy(adjustedBy)
             .build());
+
+        auditLogService.record(AuditLog.EntityType.MEDICINE_STOCK_ADJUSTMENT, saved.getId(), AuditLog.Action.CREATE,
+                user, medicine, adjustedBy, null, auditLogService.snapshotAdjustment(saved));
 
         return response;
     }
@@ -95,7 +99,7 @@ public class MedicineStockService {
     }
 
     @Transactional
-    public void deleteAdjustment(Long id) {
+    public void deleteAdjustment(Long id, String performedByUsername) {
         MedicineStockAdjustment adj = medicineStockAdjustmentRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("MedicineStockAdjustment", id));
 
@@ -111,7 +115,14 @@ public class MedicineStockService {
                     medicineStockRepository.save(inv);
                 });
 
+        String oldSnapshot = auditLogService.snapshotAdjustment(adj);
+        User affectedUser = adj.getUser();
+        Medicine medicine = adj.getMedicine();
         medicineStockAdjustmentRepository.deleteById(id);
+
+        User performedBy = userRepository.findByUsername(performedByUsername).orElse(null);
+        auditLogService.record(AuditLog.EntityType.MEDICINE_STOCK_ADJUSTMENT, id, AuditLog.Action.DELETE,
+                affectedUser, medicine, performedBy, oldSnapshot, null);
     }
 
     /**
@@ -123,10 +134,11 @@ public class MedicineStockService {
      * TransactionService.reconcileStockForEdit's two-branch shape for the same reason).
      */
     @Transactional
-    public MedicineStockAdjustmentResponse updateAdjustment(Long id, UpdateMedicineStockAdjustmentRequest req) {
+    public MedicineStockAdjustmentResponse updateAdjustment(Long id, UpdateMedicineStockAdjustmentRequest req, String performedByUsername) {
         MedicineStockAdjustment adj = medicineStockAdjustmentRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("MedicineStockAdjustment", id));
 
+        String oldSnapshot = auditLogService.snapshotAdjustment(adj);
         BigDecimal oldQuantity = adj.getQuantity();
         String oldAdjustmentType = adj.getAdjustmentType();
         MedicineStock.MedicineStockType oldType = adj.getMedicineStockType();
@@ -176,7 +188,13 @@ public class MedicineStockService {
             adj.setAdjustedAt(req.getAdjustmentDate().atStartOfDay());
         }
 
-        return toAdjResponse(medicineStockAdjustmentRepository.save(adj));
+        MedicineStockAdjustment saved = medicineStockAdjustmentRepository.save(adj);
+
+        User performedBy = userRepository.findByUsername(performedByUsername).orElse(null);
+        auditLogService.record(AuditLog.EntityType.MEDICINE_STOCK_ADJUSTMENT, saved.getId(), AuditLog.Action.UPDATE,
+                saved.getUser(), saved.getMedicine(), performedBy, oldSnapshot, auditLogService.snapshotAdjustment(saved));
+
+        return toAdjResponse(saved);
     }
 
     private MedicineStock.MedicineStockType resolveBucketType(String rawType, MedicineStock.MedicineStockType fallback) {

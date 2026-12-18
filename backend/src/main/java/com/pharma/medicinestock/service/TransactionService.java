@@ -5,6 +5,7 @@ import com.pharma.medicinestock.dto.BulkApprovalRequest;
 import com.pharma.medicinestock.dto.BulkApprovalResult;
 import com.pharma.medicinestock.dto.TransactionRequest;
 import com.pharma.medicinestock.dto.TransactionResponse;
+import com.pharma.medicinestock.entity.AuditLog;
 import com.pharma.medicinestock.entity.MedicineStock;
 import com.pharma.medicinestock.entity.Medicine;
 import com.pharma.medicinestock.entity.Transaction;
@@ -48,6 +49,7 @@ public class TransactionService {
     private final MedicineStockRepository medicineStockRepository;
     private final CurrentStockCalculator currentStockCalculator;
     private final TransactionMapper transactionMapper;
+    private final AuditLogService auditLogService;
 
     public TransactionService(TransactionRepository transactionRepository,
                               TransactionScreenshotRepository screenshotRepository,
@@ -55,7 +57,8 @@ public class TransactionService {
                               MedicineRepository medicineRepository,
                               MedicineStockRepository medicineStockRepository,
                               CurrentStockCalculator currentStockCalculator,
-                              TransactionMapper transactionMapper) {
+                              TransactionMapper transactionMapper,
+                              AuditLogService auditLogService) {
         this.transactionRepository = transactionRepository;
         this.screenshotRepository = screenshotRepository;
         this.userRepository = userRepository;
@@ -63,6 +66,7 @@ public class TransactionService {
         this.medicineStockRepository = medicineStockRepository;
         this.currentStockCalculator = currentStockCalculator;
         this.transactionMapper = transactionMapper;
+        this.auditLogService = auditLogService;
     }
 
     @Transactional
@@ -423,9 +427,12 @@ public class TransactionService {
                                                    LocalDate submittedDate,
                                                    List<String[]> encodedScreenshots,
                                                    String paymentStatus,
-                                                   Long userId, Long medicineId) {
+                                                   Long userId, Long medicineId,
+                                                   String performedByUsername) {
         Transaction tx = transactionRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Transaction", id));
+
+        String oldSnapshot = auditLogService.snapshotTransaction(tx);
 
         validateNotes(notes);
         tx.setNotes(notes.trim());
@@ -496,7 +503,14 @@ public class TransactionService {
             }
         }
 
-        return transactionMapper.toResponse(transactionRepository.save(tx));
+        Transaction saved = transactionRepository.save(tx);
+
+        User performedBy = userRepository.findByUsername(performedByUsername).orElse(null);
+        auditLogService.record(AuditLog.EntityType.TRANSACTION, saved.getId(), AuditLog.Action.UPDATE,
+                saved.getSubmittedBy(), saved.getMedicine(), performedBy,
+                oldSnapshot, auditLogService.snapshotTransaction(saved));
+
+        return transactionMapper.toResponse(saved);
     }
 
     /**

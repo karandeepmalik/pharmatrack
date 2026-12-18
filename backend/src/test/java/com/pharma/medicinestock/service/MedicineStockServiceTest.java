@@ -33,6 +33,7 @@ class MedicineStockServiceTest {
     @Mock UserRepository userRepository;
     @Mock MedicineRepository medicineRepository;
     @Mock CurrentStockCalculator currentStockCalculator;
+    @Mock AuditLogService auditLogService;
 
     @InjectMocks MedicineStockService medicineStockService;
 
@@ -61,6 +62,11 @@ class MedicineStockServiceTest {
         medicineStock = MedicineStock.builder()
                 .id(10L).user(user).medicine(medicine).quantity(BigDecimal.valueOf(50))
                 .medicineStockType(MedicineStock.MedicineStockType.REGULAR_MEDICINE_STOCK).build();
+
+        // Default passthrough so adjustMedicineStock()'s use of the saved adjustment's id for the
+        // audit-log entry doesn't NPE in tests that don't otherwise care about the saved value.
+        lenient().when(medicineStockAdjustmentRepository.save(any()))
+                .thenAnswer(i -> i.getArgument(0));
     }
 
     private AdjustMedicineStockRequest addReq(int qty) {
@@ -210,6 +216,23 @@ class MedicineStockServiceTest {
                     adj.getUser().getId().equals(2L) &&
                     adj.getMedicine().getId().equals(1L)
             ));
+        }
+
+        @Test
+        @DisplayName("records a CREATE audit log entry for the new adjustment")
+        void recordsCreateAuditLog() {
+            when(userRepository.findById(2L)).thenReturn(Optional.of(user));
+            when(medicineRepository.findById(1L)).thenReturn(Optional.of(medicine));
+            when(medicineStockRepository.findByUserIdAndMedicineIdAndMedicineStockType(any(), any(), any()))
+                    .thenReturn(Optional.of(medicineStock));
+            when(medicineStockRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+            when(userRepository.findByUsername("admin")).thenReturn(Optional.of(adminUser));
+
+            medicineStockService.adjustMedicineStock(addReq(7), "admin");
+
+            verify(auditLogService).record(
+                    eq(AuditLog.EntityType.MEDICINE_STOCK_ADJUSTMENT), any(), eq(AuditLog.Action.CREATE),
+                    eq(user), eq(medicine), eq(adminUser), isNull(), any());
         }
 
         @Test
@@ -554,10 +577,25 @@ class MedicineStockServiceTest {
             when(medicineStockRepository.findByUserIdAndMedicineIdAndMedicineStockType(any(), any(), any()))
                     .thenReturn(Optional.of(medicineStock)); // qty = 50
 
-            medicineStockService.deleteAdjustment(20L);
+            medicineStockService.deleteAdjustment(20L, "admin");
 
             verify(medicineStockRepository).save(argThat(inv -> inv.getQuantity().compareTo(BigDecimal.valueOf(40)) == 0));
             verify(medicineStockAdjustmentRepository).deleteById(20L);
+        }
+
+        @Test
+        @DisplayName("records a DELETE audit log entry with the pre-delete snapshot")
+        void recordsDeleteAuditLog() {
+            when(userRepository.findByUsername("admin")).thenReturn(Optional.of(adminUser));
+            when(medicineStockAdjustmentRepository.findById(20L)).thenReturn(Optional.of(addAdj(10)));
+            when(medicineStockRepository.findByUserIdAndMedicineIdAndMedicineStockType(any(), any(), any()))
+                    .thenReturn(Optional.of(medicineStock));
+
+            medicineStockService.deleteAdjustment(20L, "admin");
+
+            verify(auditLogService).record(
+                    eq(AuditLog.EntityType.MEDICINE_STOCK_ADJUSTMENT), eq(20L), eq(AuditLog.Action.DELETE),
+                    eq(user), eq(medicine), eq(adminUser), any(), isNull());
         }
 
         @Test
@@ -567,7 +605,7 @@ class MedicineStockServiceTest {
             when(medicineStockRepository.findByUserIdAndMedicineIdAndMedicineStockType(any(), any(), any()))
                     .thenReturn(Optional.of(medicineStock)); // qty = 50
 
-            medicineStockService.deleteAdjustment(21L);
+            medicineStockService.deleteAdjustment(21L, "admin");
 
             verify(medicineStockRepository).save(argThat(inv -> inv.getQuantity().compareTo(BigDecimal.valueOf(60)) == 0));
             verify(medicineStockAdjustmentRepository).deleteById(21L);
@@ -581,7 +619,7 @@ class MedicineStockServiceTest {
             when(medicineStockRepository.findByUserIdAndMedicineIdAndMedicineStockType(any(), any(), any()))
                     .thenReturn(Optional.of(medicineStock));
 
-            medicineStockService.deleteAdjustment(20L);
+            medicineStockService.deleteAdjustment(20L, "admin");
 
             verify(medicineStockRepository).save(argThat(inv -> inv.getQuantity().compareTo(BigDecimal.ZERO) == 0));
         }
@@ -593,7 +631,7 @@ class MedicineStockServiceTest {
             when(medicineStockRepository.findByUserIdAndMedicineIdAndMedicineStockType(any(), any(), any()))
                     .thenReturn(Optional.empty());
 
-            medicineStockService.deleteAdjustment(20L);
+            medicineStockService.deleteAdjustment(20L, "admin");
 
             verify(medicineStockRepository, never()).save(any());
             verify(medicineStockAdjustmentRepository).deleteById(20L);
@@ -604,7 +642,7 @@ class MedicineStockServiceTest {
         void throwsWhenAdjustmentNotFound() {
             when(medicineStockAdjustmentRepository.findById(999L)).thenReturn(Optional.empty());
 
-            assertThatThrownBy(() -> medicineStockService.deleteAdjustment(999L))
+            assertThatThrownBy(() -> medicineStockService.deleteAdjustment(999L, "admin"))
                     .isInstanceOf(ResourceNotFoundException.class);
 
             verify(medicineStockAdjustmentRepository, never()).deleteById(any());
@@ -650,7 +688,7 @@ class MedicineStockServiceTest {
         void notFound_throwsResourceNotFound() {
             when(medicineStockAdjustmentRepository.findById(999L)).thenReturn(Optional.empty());
 
-            assertThatThrownBy(() -> medicineStockService.updateAdjustment(999L, req("Valid note here", null, null, null)))
+            assertThatThrownBy(() -> medicineStockService.updateAdjustment(999L, req("Valid note here", null, null, null), "admin"))
                     .isInstanceOf(ResourceNotFoundException.class);
         }
 
@@ -661,11 +699,31 @@ class MedicineStockServiceTest {
                     2L, 1L, MedicineStock.MedicineStockType.REGULAR_MEDICINE_STOCK))
                     .thenReturn(Optional.of(medicineStock)); // qty = 50, original ADD was 10
 
-            medicineStockService.updateAdjustment(30L, req("Corrected note wording", null, null, null));
+            medicineStockService.updateAdjustment(30L, req("Corrected note wording", null, null, null), "admin");
 
             assertThat(existingAdj.getNote()).isEqualTo("Corrected note wording");
             // Revert ADD 10 (50-10=40), then re-apply the unchanged ADD 10 (40+10=50) — net no-op.
             verify(medicineStockRepository).save(argThat(s -> s.getQuantity().compareTo(BigDecimal.valueOf(50)) == 0));
+        }
+
+        @Test
+        @DisplayName("records an UPDATE audit log entry with old and new snapshots")
+        void recordsUpdateAuditLog() {
+            when(userRepository.findByUsername("admin")).thenReturn(Optional.of(adminUser));
+            when(medicineStockRepository.findByUserIdAndMedicineIdAndMedicineStockType(
+                    2L, 1L, MedicineStock.MedicineStockType.REGULAR_MEDICINE_STOCK))
+                    .thenReturn(Optional.of(medicineStock));
+
+            medicineStockService.updateAdjustment(30L, req("Corrected note wording", 15, null, null), "admin");
+
+            // snapshotAdjustment() is called once BEFORE mutating the entity (the "old" snapshot)
+            // and once AFTER (the "new" snapshot) — content formatting itself is covered by
+            // AuditLogServiceTest; here we only confirm the service calls record() with the right
+            // entity/action/actor metadata and takes a before-mutation + after-mutation snapshot.
+            verify(auditLogService).record(
+                    eq(AuditLog.EntityType.MEDICINE_STOCK_ADJUSTMENT), eq(30L), eq(AuditLog.Action.UPDATE),
+                    eq(user), eq(medicine), eq(adminUser), any(), any());
+            verify(auditLogService, times(2)).snapshotAdjustment(any());
         }
 
         @Test
@@ -675,7 +733,7 @@ class MedicineStockServiceTest {
                     2L, 1L, MedicineStock.MedicineStockType.REGULAR_MEDICINE_STOCK))
                     .thenReturn(Optional.of(medicineStock)); // qty = 50, original ADD was 10
 
-            medicineStockService.updateAdjustment(30L, req("Recount found more stock", 15, null, null));
+            medicineStockService.updateAdjustment(30L, req("Recount found more stock", 15, null, null), "admin");
 
             // Revert ADD 10 (50-10=40), then apply new ADD 15 (40+15=55)
             verify(medicineStockRepository).save(argThat(s -> s.getQuantity().compareTo(BigDecimal.valueOf(55)) == 0));
@@ -689,7 +747,7 @@ class MedicineStockServiceTest {
                     2L, 1L, MedicineStock.MedicineStockType.REGULAR_MEDICINE_STOCK))
                     .thenReturn(Optional.of(medicineStock)); // qty = 50, original ADD was 10
 
-            medicineStockService.updateAdjustment(30L, req("Recount found less stock", 4, null, null));
+            medicineStockService.updateAdjustment(30L, req("Recount found less stock", 4, null, null), "admin");
 
             // Revert ADD 10 (50-10=40), then apply new ADD 4 (40+4=44)
             verify(medicineStockRepository).save(argThat(s -> s.getQuantity().compareTo(BigDecimal.valueOf(44)) == 0));
@@ -702,7 +760,7 @@ class MedicineStockServiceTest {
                     2L, 1L, MedicineStock.MedicineStockType.REGULAR_MEDICINE_STOCK))
                     .thenReturn(Optional.of(medicineStock)); // qty = 50, original ADD was 10
 
-            medicineStockService.updateAdjustment(30L, req("This was actually a reduction", 10, "REDUCE", null));
+            medicineStockService.updateAdjustment(30L, req("This was actually a reduction", 10, "REDUCE", null), "admin");
 
             // Revert ADD 10 (50-10=40), then apply REDUCE 10 (40-10=30)
             verify(medicineStockRepository).save(argThat(s -> s.getQuantity().compareTo(BigDecimal.valueOf(30)) == 0));
@@ -717,7 +775,7 @@ class MedicineStockServiceTest {
                     2L, 1L, MedicineStock.MedicineStockType.REGULAR_MEDICINE_STOCK))
                     .thenReturn(Optional.of(medicineStock));
 
-            medicineStockService.updateAdjustment(30L, req("Fixing the note only", null, null, null));
+            medicineStockService.updateAdjustment(30L, req("Fixing the note only", null, null, null), "admin");
 
             // Revert ADD 10 clamps (5-10 -> 0) before re-applying the unchanged ADD 10 -> 10
             verify(medicineStockRepository).save(argThat(s -> s.getQuantity().compareTo(BigDecimal.valueOf(10)) == 0));
@@ -737,7 +795,7 @@ class MedicineStockServiceTest {
                     2L, 1L, MedicineStock.MedicineStockType.ADMIN_MEDICINE_STOCK))
                     .thenReturn(Optional.of(adminBucket));
 
-            medicineStockService.updateAdjustment(30L, req("This was actually admin stock", null, null, "ADMIN_MEDICINE_STOCK"));
+            medicineStockService.updateAdjustment(30L, req("This was actually admin stock", null, null, "ADMIN_MEDICINE_STOCK"), "admin");
 
             verify(medicineStockRepository).save(argThat(s ->
                     s.getMedicineStockType() == MedicineStock.MedicineStockType.REGULAR_MEDICINE_STOCK
@@ -758,7 +816,7 @@ class MedicineStockServiceTest {
                     2L, 1L, MedicineStock.MedicineStockType.ADMIN_MEDICINE_STOCK))
                     .thenReturn(Optional.empty());
 
-            medicineStockService.updateAdjustment(30L, req("Reassigning to a fresh admin bucket", null, null, "ADMIN_MEDICINE_STOCK"));
+            medicineStockService.updateAdjustment(30L, req("Reassigning to a fresh admin bucket", null, null, "ADMIN_MEDICINE_STOCK"), "admin");
 
             verify(medicineStockRepository).save(argThat(s ->
                     s.getMedicineStockType() == MedicineStock.MedicineStockType.ADMIN_MEDICINE_STOCK
@@ -772,7 +830,7 @@ class MedicineStockServiceTest {
                     2L, 1L, MedicineStock.MedicineStockType.REGULAR_MEDICINE_STOCK))
                     .thenReturn(Optional.of(medicineStock));
 
-            medicineStockService.updateAdjustment(30L, req("Note update only", null, null, "GARBAGE"));
+            medicineStockService.updateAdjustment(30L, req("Note update only", null, null, "GARBAGE"), "admin");
 
             assertThat(existingAdj.getMedicineStockType()).isEqualTo(MedicineStock.MedicineStockType.REGULAR_MEDICINE_STOCK);
         }
@@ -786,7 +844,7 @@ class MedicineStockServiceTest {
             UpdateMedicineStockAdjustmentRequest r = req("Backdating this correction", null, null, null);
             r.setAdjustmentDate(LocalDate.of(2026, 1, 5));
 
-            medicineStockService.updateAdjustment(30L, r);
+            medicineStockService.updateAdjustment(30L, r, "admin");
 
             assertThat(existingAdj.getAdjustedAt()).isEqualTo(LocalDate.of(2026, 1, 5).atStartOfDay());
         }
@@ -799,7 +857,7 @@ class MedicineStockServiceTest {
                     .thenReturn(Optional.of(medicineStock));
             LocalDateTime original = existingAdj.getAdjustedAt();
 
-            medicineStockService.updateAdjustment(30L, req("Just the note changed", null, null, null));
+            medicineStockService.updateAdjustment(30L, req("Just the note changed", null, null, null), "admin");
 
             assertThat(existingAdj.getAdjustedAt()).isEqualTo(original);
         }
