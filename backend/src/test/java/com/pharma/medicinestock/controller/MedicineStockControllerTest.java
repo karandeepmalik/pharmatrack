@@ -401,16 +401,16 @@ class MedicineStockControllerTest {
 
         @Test @WithMockUser(roles = "ADMIN")
         void adminCanDeleteAdjustment() throws Exception {
-            doNothing().when(medicineStockService).deleteAdjustment(1L);
+            doNothing().when(medicineStockService).deleteAdjustment(eq(1L), any());
             mockMvc.perform(delete("/api/medicine-stock/adjustments/1").with(csrf()))
                     .andExpect(status().isNoContent());
-            verify(medicineStockService).deleteAdjustment(1L);
+            verify(medicineStockService).deleteAdjustment(eq(1L), any());
         }
 
         @Test @WithMockUser(roles = "ADMIN")
         void returnsNotFoundForMissingAdjustment() throws Exception {
             doThrow(new ResourceNotFoundException("MedicineStockAdjustment", 999L))
-                    .when(medicineStockService).deleteAdjustment(999L);
+                    .when(medicineStockService).deleteAdjustment(eq(999L), any());
             mockMvc.perform(delete("/api/medicine-stock/adjustments/999").with(csrf()))
                     .andExpect(status().isNotFound());
         }
@@ -453,7 +453,7 @@ class MedicineStockControllerTest {
 
         @Test @WithMockUser(roles = "ADMIN")
         void adminCanUpdateAdjustment() throws Exception {
-            when(medicineStockService.updateAdjustment(eq(1L), any())).thenReturn(updatedResponse());
+            when(medicineStockService.updateAdjustment(eq(1L), any(), any())).thenReturn(updatedResponse());
             mockMvc.perform(patch("/api/medicine-stock/adjustments/1").with(csrf())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(validReq())))
@@ -464,7 +464,7 @@ class MedicineStockControllerTest {
 
         @Test @WithMockUser(roles = "ADMIN")
         void returnsNotFoundForMissingAdjustment() throws Exception {
-            when(medicineStockService.updateAdjustment(eq(999L), any()))
+            when(medicineStockService.updateAdjustment(eq(999L), any(), any()))
                     .thenThrow(new ResourceNotFoundException("MedicineStockAdjustment", 999L));
             mockMvc.perform(patch("/api/medicine-stock/adjustments/999").with(csrf())
                             .contentType(MediaType.APPLICATION_JSON)
@@ -516,7 +516,7 @@ class MedicineStockControllerTest {
         void allowsOmittedQuantityAndType() throws Exception {
             UpdateMedicineStockAdjustmentRequest req = new UpdateMedicineStockAdjustmentRequest();
             req.setNote("Just fixing the note wording");
-            when(medicineStockService.updateAdjustment(eq(1L), any())).thenReturn(updatedResponse());
+            when(medicineStockService.updateAdjustment(eq(1L), any(), any())).thenReturn(updatedResponse());
             mockMvc.perform(patch("/api/medicine-stock/adjustments/1").with(csrf())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(req)))

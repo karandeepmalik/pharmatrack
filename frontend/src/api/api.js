@@ -197,6 +197,10 @@ export const deleteMedicineStockAdjustment  = (id) =>
 export const updateMedicineStockAdjustment  = (id, { note, quantity, adjustmentType, medicineStockType, adjustmentDate }) =>
     api.patch(`/medicine-stock/adjustments/${id}`, { note, quantity, adjustmentType, medicineStockType, adjustmentDate });
 
+// ── Audit trail (admin) ──────────────────────────────────────────────────
+export const getAuditLogs = (from, to) =>
+    api.get('/audit-logs', { params: { from, to } });
+
 // ── Reports ────────────────────────────────────────────────────────────
 export const getReportMedicineStockByUser    = ()      => api.get('/reports/medicine-stock-by-user');
 export const getReportMedicineStockValuation = (date = null) =>

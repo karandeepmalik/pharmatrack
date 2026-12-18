@@ -41,6 +41,7 @@ public class DataMigrationService {
         backfillUserLocations();
         addIdempotencyKeyColumn();
         addPaymentStatusColumn();
+        createAuditLogsTable();
     }
 
     /** ddl-auto=validate in prod won't create this new column — add it if missing. */
@@ -378,6 +379,31 @@ public class DataMigrationService {
             log.info("DataMigration: transaction_screenshots table ensured");
         } catch (Exception e) {
             log.debug("DataMigration: transaction_screenshots table skipped — {}", e.getMessage());
+        }
+    }
+
+    /** Create the audit_logs table for prod where ddl-auto=validate won't create it. */
+    private void createAuditLogsTable() {
+        try {
+            jdbc.execute(
+                "CREATE TABLE IF NOT EXISTS audit_logs (" +
+                "id BIGSERIAL PRIMARY KEY, " +
+                "entity_type VARCHAR(30) NOT NULL, " +
+                "entity_id BIGINT NOT NULL, " +
+                "action VARCHAR(10) NOT NULL, " +
+                "affected_user_id BIGINT NOT NULL REFERENCES users(id), " +
+                "medicine_id BIGINT NOT NULL REFERENCES medicines(id), " +
+                "performed_by_id BIGINT REFERENCES users(id), " +
+                "performed_at TIMESTAMP NOT NULL, " +
+                "old_value VARCHAR(1000), " +
+                "new_value VARCHAR(1000))"
+            );
+            jdbc.execute("CREATE INDEX IF NOT EXISTS idx_audit_performed_at ON audit_logs (performed_at)");
+            jdbc.execute("CREATE INDEX IF NOT EXISTS idx_audit_entity ON audit_logs (entity_type, entity_id)");
+            jdbc.execute("CREATE INDEX IF NOT EXISTS idx_audit_affected_user_id ON audit_logs (affected_user_id)");
+            log.info("DataMigration: audit_logs table ensured");
+        } catch (Exception e) {
+            log.debug("DataMigration: audit_logs table skipped — {}", e.getMessage());
         }
     }
 

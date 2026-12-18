@@ -55,8 +55,8 @@ public class MedicineStockController {
 
     @DeleteMapping("/adjustments/{id}")
     @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<Void> deleteAdjustment(@PathVariable Long id) {
-        medicineStockService.deleteAdjustment(id);
+    public ResponseEntity<Void> deleteAdjustment(@PathVariable Long id, @AuthenticationPrincipal UserDetails ud) {
+        medicineStockService.deleteAdjustment(id, ud.getUsername());
         return ResponseEntity.noContent().build();
     }
 
@@ -64,7 +64,8 @@ public class MedicineStockController {
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<MedicineStockAdjustmentResponse> updateAdjustment(
             @PathVariable Long id,
-            @Valid @RequestBody UpdateMedicineStockAdjustmentRequest req) {
-        return ResponseEntity.ok(medicineStockService.updateAdjustment(id, req));
+            @Valid @RequestBody UpdateMedicineStockAdjustmentRequest req,
+            @AuthenticationPrincipal UserDetails ud) {
+        return ResponseEntity.ok(medicineStockService.updateAdjustment(id, req, ud.getUsername()));
     }
 }

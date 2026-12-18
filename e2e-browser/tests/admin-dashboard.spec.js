@@ -8,7 +8,7 @@ test.beforeEach(async ({ page }) => {
 test.describe('Admin Dashboard', () => {
   test('renders nav cards in the requested sequence', async ({ page }) => {
     const links = page.locator('.nav-card');
-    await expect(links).toHaveCount(8);
+    await expect(links).toHaveCount(9);
 
     const hrefs = await links.evaluateAll(els => els.map(el => el.getAttribute('href')));
     expect(hrefs).toEqual([
@@ -18,6 +18,7 @@ test.describe('Admin Dashboard', () => {
       '/admin/dispatch-records',
       '/admin/modify-medicine-stock',
       '/admin/medicine-stock-adjustments',
+      '/admin/audit-trail',
       '/admin/users',
       '/admin/medicines',
     ]);

@@ -104,6 +104,7 @@ describe('AdminDashboard — navigation cards', () => {
       '/admin/dispatch-records',
       '/admin/modify-medicine-stock',
       '/admin/medicine-stock-adjustments',
+      '/admin/audit-trail',
       '/admin/users',
       '/admin/medicines',
     ]);

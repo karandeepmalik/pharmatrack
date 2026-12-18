@@ -11,6 +11,7 @@ import ViewReports from './pages/admin/ViewReports';
 import ManageMedicines from './pages/admin/ManageMedicines';
 import AdminEditDispatch from './pages/admin/AdminEditDispatch';
 import ViewMedicineStockAdjustments from './pages/admin/ViewMedicineStockAdjustments';
+import ViewAuditTrail from './pages/admin/ViewAuditTrail';
 import AdminAddUserDispatch from './pages/admin/AdminAddUserDispatch';
 import UserDashboard from './pages/user/UserDashboard';
 import SubmitTransaction from './pages/user/SubmitTransaction';
@@ -27,6 +28,7 @@ export default function App(){
         <Route path="/admin/medicines" element={<ProtectedRoute adminOnly><ManageMedicines/></ProtectedRoute>}/>
         <Route path="/admin/dispatch-records" element={<ProtectedRoute adminOnly><AdminEditDispatch/></ProtectedRoute>}/>
         <Route path="/admin/medicine-stock-adjustments" element={<ProtectedRoute adminOnly><ViewMedicineStockAdjustments/></ProtectedRoute>}/>
+        <Route path="/admin/audit-trail" element={<ProtectedRoute adminOnly><ViewAuditTrail/></ProtectedRoute>}/>
         <Route path="/admin/add-user-dispatch" element={<ProtectedRoute adminOnly><AdminAddUserDispatch/></ProtectedRoute>}/>
         <Route path="/user/dashboard" element={<ProtectedRoute><UserDashboard/></ProtectedRoute>}/>
         <Route path="/user/submit" element={<ProtectedRoute><SubmitTransaction/></ProtectedRoute>}/>
