@@ -229,4 +229,41 @@ class CurrentStockCalculatorTest {
             assertThat(result).containsEntry("20|REGULAR_MEDICINE_STOCK", BigDecimal.valueOf(6));
         }
     }
+
+    @Nested
+    @DisplayName("netQuantity")
+    class NetQuantity {
+
+        @Test
+        @DisplayName("is not clamped at zero, so an over-drawn bucket reads negative")
+        void negativeNotClamped() {
+            when(medicineStockAdjustmentRepository.findAllUpToForUser(eq(34L), any()))
+                    .thenReturn(List.of(adj("ADD", 2, LocalDateTime.now().minusDays(3))));
+            when(transactionRepository.findNonRejectedSubmittedUpToForUser(eq(34L), any(), any()))
+                    .thenReturn(List.of(tx(5, Transaction.TransactionStatus.APPROVED)));
+
+            assertThat(calculator.netQuantity(34L, 19L, MedicineStock.MedicineStockType.REGULAR_MEDICINE_STOCK))
+                    .isEqualByComparingTo("-3");
+        }
+
+        @Test
+        @DisplayName("counts in-transit stock and ignores other medicines' and stock types' records")
+        void onlyTheRequestedBucket() {
+            Medicine other = new Medicine();
+            other.setId(20L); other.setName("Other"); other.setType(Medicine.MedicineType.TABLET);
+            MedicineStockAdjustment otherMedicine = adj("ADD", 100, LocalDateTime.now().minusDays(3));
+            otherMedicine.setMedicine(other);
+            MedicineStockAdjustment adminBucket = adj("ADD", 50, LocalDateTime.now().minusDays(3));
+            adminBucket.setMedicineStockType(MedicineStock.MedicineStockType.ADMIN_MEDICINE_STOCK);
+
+            when(medicineStockAdjustmentRepository.findAllUpToForUser(eq(34L), any()))
+                    .thenReturn(List.of(inTransitAdj(4, LocalDateTime.now().minusHours(1), 2),
+                            adj("REDUCE", 1, LocalDateTime.now().minusDays(1)), otherMedicine, adminBucket));
+            when(transactionRepository.findNonRejectedSubmittedUpToForUser(eq(34L), any(), any()))
+                    .thenReturn(List.of());
+
+            assertThat(calculator.netQuantity(34L, 19L, MedicineStock.MedicineStockType.REGULAR_MEDICINE_STOCK))
+                    .isEqualByComparingTo("3");
+        }
+    }
 }

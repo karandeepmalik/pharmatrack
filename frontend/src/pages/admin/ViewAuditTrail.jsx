@@ -89,7 +89,7 @@ export default function ViewAuditTrail() {
             </div>
 
             <div role="note" className="alert" style={{ background: '#fff8e1', borderColor: '#f9a825', marginBottom: '1rem' }}>
-                Every create, edit and delete made to a medicine stock adjustment or dispatch record, with who made it and the before/after values.
+                Every create, edit and delete made to a medicine stock adjustment or dispatch record, with who made it and the before/after values. ALERT rows flag a change that left a user's stock negative.
             </div>
 
             {error && <div role="alert" className="alert alert-error">{error}</div>}
@@ -157,6 +157,7 @@ export default function ViewAuditTrail() {
                                         { value: 'CREATE', label: 'Create' },
                                         { value: 'UPDATE', label: 'Update' },
                                         { value: 'DELETE', label: 'Delete' },
+                                        { value: 'ALERT', label: 'Negative Stock Alert' },
                                     ]}
                                     selected={actionFilter}
                                     onChange={setActionFilter}
@@ -199,7 +200,7 @@ export default function ViewAuditTrail() {
                                                 <td>
                                                     <span className={`status-badge ${
                                                         l.action === 'CREATE' ? 'badge-approved'
-                                                            : l.action === 'DELETE' ? 'badge-rejected' : 'badge-pending'
+                                                            : (l.action === 'DELETE' || l.action === 'ALERT') ? 'badge-rejected' : 'badge-pending'
                                                     }`}>
                                                         {l.action}
                                                     </span>

@@ -50,6 +50,7 @@ public class TransactionService {
     private final CurrentStockCalculator currentStockCalculator;
     private final TransactionMapper transactionMapper;
     private final AuditLogService auditLogService;
+    private final NegativeStockAuditor negativeStockAuditor;
 
     public TransactionService(TransactionRepository transactionRepository,
                               TransactionScreenshotRepository screenshotRepository,
@@ -58,7 +59,8 @@ public class TransactionService {
                               MedicineStockRepository medicineStockRepository,
                               CurrentStockCalculator currentStockCalculator,
                               TransactionMapper transactionMapper,
-                              AuditLogService auditLogService) {
+                              AuditLogService auditLogService,
+                              NegativeStockAuditor negativeStockAuditor) {
         this.transactionRepository = transactionRepository;
         this.screenshotRepository = screenshotRepository;
         this.userRepository = userRepository;
@@ -67,6 +69,7 @@ public class TransactionService {
         this.currentStockCalculator = currentStockCalculator;
         this.transactionMapper = transactionMapper;
         this.auditLogService = auditLogService;
+        this.negativeStockAuditor = negativeStockAuditor;
     }
 
     @Transactional
@@ -547,6 +550,14 @@ public class TransactionService {
         auditLogService.record(AuditLog.EntityType.TRANSACTION, saved.getId(), AuditLog.Action.UPDATE,
                 saved.getSubmittedBy(), saved.getMedicine(), performedBy,
                 oldSnapshot, newSnapshot);
+
+        // Unlike submit(), an admin edit isn't checked against available stock, so it can
+        // over-draw the (possibly new) bucket. Only the new bucket can go down: a re-point away
+        // from the old one only credits it back.
+        if (hasActiveDeduction && bucketChanged) {
+            negativeStockAuditor.check(newUser, newMedicine, newType,
+                    AuditLog.EntityType.TRANSACTION, saved.getId(), performedBy, "an admin edit of dispatch #" + saved.getId());
+        }
 
         return transactionMapper.toResponse(saved);
     }

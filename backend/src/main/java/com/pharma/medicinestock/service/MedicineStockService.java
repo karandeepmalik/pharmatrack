@@ -24,6 +24,7 @@ public class MedicineStockService {
     private final MedicineRepository medicineRepository;
     private final CurrentStockCalculator currentStockCalculator;
     private final AuditLogService auditLogService;
+    private final NegativeStockAuditor negativeStockAuditor;
 
     private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
 
@@ -84,6 +85,10 @@ public class MedicineStockService {
 
         auditLogService.record(AuditLog.EntityType.MEDICINE_STOCK_ADJUSTMENT, saved.getId(), AuditLog.Action.CREATE,
                 user, medicine, adjustedBy, null, auditLogService.snapshotAdjustment(saved));
+        if (!"ADD".equals(saved.getAdjustmentType())) {
+            negativeStockAuditor.check(user, medicine, invType, AuditLog.EntityType.MEDICINE_STOCK_ADJUSTMENT,
+                    saved.getId(), adjustedBy, "a REDUCE adjustment (#" + saved.getId() + ")");
+        }
 
         return response;
     }
@@ -123,6 +128,12 @@ public class MedicineStockService {
         User performedBy = userRepository.findByUsername(performedByUsername).orElse(null);
         auditLogService.record(AuditLog.EntityType.MEDICINE_STOCK_ADJUSTMENT, id, AuditLog.Action.DELETE,
                 affectedUser, medicine, performedBy, oldSnapshot, null);
+        if ("ADD".equals(adj.getAdjustmentType())) {
+            // Removing stock that was added can leave later dispatches/reductions uncovered.
+            negativeStockAuditor.check(affectedUser, medicine, adj.getMedicineStockType(),
+                    AuditLog.EntityType.MEDICINE_STOCK_ADJUSTMENT, id, performedBy,
+                    "deleting ADD adjustment #" + id);
+        }
     }
 
     /**
@@ -193,6 +204,15 @@ public class MedicineStockService {
         User performedBy = userRepository.findByUsername(performedByUsername).orElse(null);
         auditLogService.record(AuditLog.EntityType.MEDICINE_STOCK_ADJUSTMENT, saved.getId(), AuditLog.Action.UPDATE,
                 saved.getUser(), saved.getMedicine(), performedBy, oldSnapshot, auditLogService.snapshotAdjustment(saved));
+        // Any edit can lower the bucket it now sits in (smaller ADD, bigger REDUCE, ADD->REDUCE);
+        // moving an ADD to another stock type also takes that stock away from the old bucket.
+        String cause = "an edit of adjustment #" + saved.getId();
+        negativeStockAuditor.check(saved.getUser(), saved.getMedicine(), newType,
+                AuditLog.EntityType.MEDICINE_STOCK_ADJUSTMENT, saved.getId(), performedBy, cause);
+        if (oldType != newType) {
+            negativeStockAuditor.check(saved.getUser(), saved.getMedicine(), oldType,
+                    AuditLog.EntityType.MEDICINE_STOCK_ADJUSTMENT, saved.getId(), performedBy, cause);
+        }
 
         return toAdjResponse(saved);
     }

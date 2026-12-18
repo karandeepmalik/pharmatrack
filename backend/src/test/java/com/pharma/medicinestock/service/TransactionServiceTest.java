@@ -48,6 +48,7 @@ class TransactionServiceTest {
     @Mock CurrentStockCalculator currentStockCalculator;
     @Mock TransactionMapper     transactionMapper;
     @Mock AuditLogService       auditLogService;
+    @Mock NegativeStockAuditor  negativeStockAuditor;
 
     @InjectMocks TransactionService transactionService;
 
@@ -1564,6 +1565,24 @@ class TransactionServiceTest {
 
             assertThat(res.getNotes()).isEqualTo("Updated notes for this record");
             verify(transactionRepository).save(argThat(t -> "Updated notes for this record".equals(t.getNotes())));
+        }
+
+        @Test @DisplayName("a quantity edit on an active dispatch is checked for negative stock; a notes-only edit is not")
+        void quantityEditCheckedForNegativeStock() {
+            when(userRepository.findByUsername("admin")).thenReturn(Optional.of(adminUser));
+            when(medicineStockRepository.findByUserIdAndMedicineIdAndMedicineStockType(
+                    1L, 1L, MedicineStock.MedicineStockType.REGULAR_MEDICINE_STOCK))
+                    .thenReturn(Optional.of(regularStock));
+
+            transactionService.updateTransaction(
+                    1L, "Notes only correction", null, null, null, null, List.of(), null, null, null, "admin");
+            verifyNoInteractions(negativeStockAuditor);
+
+            transactionService.updateTransaction(
+                    1L, "Correcting quantity up", BigDecimal.valueOf(80), null, null, null, List.of(), null, null, null, "admin");
+            verify(negativeStockAuditor).check(eq(regularUser), eq(medicine),
+                    eq(MedicineStock.MedicineStockType.REGULAR_MEDICINE_STOCK),
+                    eq(AuditLog.EntityType.TRANSACTION), eq(1L), eq(adminUser), any());
         }
 
         @Test @DisplayName("records an UPDATE audit log entry with old and new snapshots")

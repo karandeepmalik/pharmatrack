@@ -229,3 +229,6 @@ export const postTelemetryEvent = (eventName, page, properties = {}) =>
   api.post('/telemetry', { eventName, page, properties });
 
 export default api;
+
+// ── Low-stock alerts (admin) ─────────────────────────────────────────────
+export const getStockAlerts = () => api.get('/stock-alerts');

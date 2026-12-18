@@ -150,6 +150,21 @@ describe('ViewAuditTrail — table content', () => {
     });
 });
 
+describe('ViewAuditTrail — negative stock alerts', () => {
+    test('renders ALERT rows with their message', async () => {
+        api.getAuditLogs.mockResolvedValue({ data: [{
+            ...LOG_CREATE, id: 9, action: 'ALERT', affectedUsername: 'vasu',
+            oldValue: null,
+            newValue: "NEGATIVE STOCK: vasu's FIP Shield Vial 10 ml (REGULAR_MEDICINE_STOCK) is now -2 after a REDUCE adjustment (#5)",
+        }] });
+        renderPage();
+        await userEvent.click(screen.getByRole('button', { name: /search/i }));
+
+        expect(await screen.findByText('ALERT')).toBeInTheDocument();
+        expect(screen.getByText(/NEGATIVE STOCK: vasu's/)).toBeInTheDocument();
+    });
+});
+
 describe('ViewAuditTrail — download excel', () => {
     test('exports the currently displayed rows', async () => {
         api.getAuditLogs.mockResolvedValue({ data: [LOG_UPDATE] });
