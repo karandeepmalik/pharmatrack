@@ -50,6 +50,7 @@ public class TransactionService {
     private final CurrentStockCalculator currentStockCalculator;
     private final TransactionMapper transactionMapper;
     private final AuditLogService auditLogService;
+    private final NegativeStockAuditor negativeStockAuditor;
 
     public TransactionService(TransactionRepository transactionRepository,
                               TransactionScreenshotRepository screenshotRepository,
@@ -58,7 +59,8 @@ public class TransactionService {
                               MedicineStockRepository medicineStockRepository,
                               CurrentStockCalculator currentStockCalculator,
                               TransactionMapper transactionMapper,
-                              AuditLogService auditLogService) {
+                              AuditLogService auditLogService,
+                              NegativeStockAuditor negativeStockAuditor) {
         this.transactionRepository = transactionRepository;
         this.screenshotRepository = screenshotRepository;
         this.userRepository = userRepository;
@@ -67,10 +69,22 @@ public class TransactionService {
         this.currentStockCalculator = currentStockCalculator;
         this.transactionMapper = transactionMapper;
         this.auditLogService = auditLogService;
+        this.negativeStockAuditor = negativeStockAuditor;
     }
 
     @Transactional
     public TransactionResponse submit(TransactionRequest req, String username) {
+        return submit(req, username, username);
+    }
+
+    /**
+     * @param username            whose stock the dispatch deducts from and who it's recorded as
+     *                            submitted by
+     * @param performedByUsername who actually initiated it, for the audit trail — the same as
+     *                            {@code username} for a self-submission, the admin for
+     *                            {@link #submitForUser}
+     */
+    private TransactionResponse submit(TransactionRequest req, String username, String performedByUsername) {
         // A retried submission (same client-generated key as an attempt that already landed —
         // e.g. the client never saw the response because the app was backgrounded mid-request)
         // replays the original result instead of deducting stock and creating a second record.
@@ -126,6 +140,12 @@ public class TransactionService {
                     .build());
         }
 
+        User performedBy = username.equals(performedByUsername)
+                ? user : userRepository.findByUsername(performedByUsername).orElse(null);
+        auditLogService.record(AuditLog.EntityType.TRANSACTION, saved.getId(), AuditLog.Action.CREATE,
+                user, medicine, performedBy,
+                null, auditLogService.snapshotTransaction(saved, dataList.size()));
+
         return transactionMapper.toResponse(saved);
     }
 
@@ -139,13 +159,13 @@ public class TransactionService {
      * reassignment path in {@link #updateTransaction}.
      */
     @Transactional
-    public TransactionResponse submitForUser(TransactionRequest req, Long targetUserId) {
+    public TransactionResponse submitForUser(TransactionRequest req, Long targetUserId, String performedByUsername) {
         User targetUser = userRepository.findById(targetUserId)
                 .orElseThrow(() -> new ResourceNotFoundException("User", targetUserId));
         if (targetUser.getRole() == User.Role.ADMIN) {
             throw new IllegalArgumentException("Admin user cannot hold medicine stock");
         }
-        return submit(req, targetUser.getUsername());
+        return submit(req, targetUser.getUsername(), performedByUsername);
     }
 
     @Transactional(readOnly = true)
@@ -305,6 +325,7 @@ public class TransactionService {
                     tx.getStatus().name(), req.isApproved() ? "approve" : "reject");
         }
         User admin = findUserByUsername(adminUsername);
+        String oldSnapshot = auditLogService.snapshotTransaction(tx);
         if (req.isApproved()) {
             tx.setStatus(TransactionStatus.APPROVED);
             if (req.getNewPrice() != null) {
@@ -323,7 +344,13 @@ public class TransactionService {
         }
         tx.setApprovedBy(admin);
         tx.setApprovedAt(LocalDateTime.now(ZoneId.of("Asia/Kolkata")));
-        return transactionMapper.toResponse(transactionRepository.save(tx));
+        Transaction saved = transactionRepository.save(tx);
+        // Approve/reject is a status edit on the record, so it's logged as an UPDATE with the
+        // before/after status visible in the snapshots, same as an admin field edit.
+        auditLogService.record(AuditLog.EntityType.TRANSACTION, saved.getId(), AuditLog.Action.UPDATE,
+                saved.getSubmittedBy(), saved.getMedicine(), admin,
+                oldSnapshot, auditLogService.snapshotTransaction(saved));
+        return transactionMapper.toResponse(saved);
     }
 
     /**
@@ -356,7 +383,7 @@ public class TransactionService {
     }
 
     @Transactional
-    public void deleteTransaction(Long id) {
+    public void deleteTransaction(Long id, String performedByUsername) {
         Transaction tx = transactionRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Transaction", id));
 
@@ -369,7 +396,15 @@ public class TransactionService {
             inv.setQuantity(inv.getQuantity().add(tx.getQuantity()));
             medicineStockRepository.save(inv);
         }
+        recordDelete(tx, userRepository.findByUsername(performedByUsername).orElse(null));
         transactionRepository.delete(tx);
+    }
+
+    /** Snapshot + log a dispatch deletion — call BEFORE deleting, while the entity is intact. */
+    private void recordDelete(Transaction tx, User performedBy) {
+        auditLogService.record(AuditLog.EntityType.TRANSACTION, tx.getId(), AuditLog.Action.DELETE,
+                tx.getSubmittedBy(), tx.getMedicine(), performedBy,
+                auditLogService.snapshotTransaction(tx), null);
     }
 
     /**
@@ -396,6 +431,7 @@ public class TransactionService {
         inv.setQuantity(inv.getQuantity().add(tx.getQuantity()));
         medicineStockRepository.save(inv);
 
+        recordDelete(tx, user);
         transactionRepository.delete(tx);
     }
 
@@ -506,9 +542,22 @@ public class TransactionService {
         Transaction saved = transactionRepository.save(tx);
 
         User performedBy = userRepository.findByUsername(performedByUsername).orElse(null);
+        String newSnapshot = auditLogService.snapshotTransaction(saved);
+        if (!encodedScreenshots.isEmpty() && newSnapshot != null) {
+            // Same count before and after would otherwise read as "no change" for a replacement.
+            newSnapshot += ", screenshotsReplaced=true";
+        }
         auditLogService.record(AuditLog.EntityType.TRANSACTION, saved.getId(), AuditLog.Action.UPDATE,
                 saved.getSubmittedBy(), saved.getMedicine(), performedBy,
-                oldSnapshot, auditLogService.snapshotTransaction(saved));
+                oldSnapshot, newSnapshot);
+
+        // Unlike submit(), an admin edit isn't checked against available stock, so it can
+        // over-draw the (possibly new) bucket. Only the new bucket can go down: a re-point away
+        // from the old one only credits it back.
+        if (hasActiveDeduction && bucketChanged) {
+            negativeStockAuditor.check(newUser, newMedicine, newType,
+                    AuditLog.EntityType.TRANSACTION, saved.getId(), performedBy, "an admin edit of dispatch #" + saved.getId());
+        }
 
         return transactionMapper.toResponse(saved);
     }

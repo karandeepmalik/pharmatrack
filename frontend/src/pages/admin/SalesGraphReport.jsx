@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import * as api from '../../api/api';
 import { trackEvent } from '../../telemetry';
 import { downloadTableAsPdf } from '../../exportUtils';
+import { localDateStr } from '../../dateUtils';
 
 const PERIODS = [
     { value: 'daily', label: 'Daily', daysBack: 29 },
@@ -34,12 +35,12 @@ const SPEC_COLORS = [
 
 const PAGE = '/admin/reports';
 
-const todayStr = () => new Date().toISOString().slice(0, 10);
+const todayStr = () => localDateStr();
 
 function daysAgo(n) {
     const d = new Date();
     d.setDate(d.getDate() - n);
-    return d.toISOString().slice(0, 10);
+    return localDateStr(d);
 }
 
 // SVG chart constants

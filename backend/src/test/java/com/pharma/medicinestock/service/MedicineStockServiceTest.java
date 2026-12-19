@@ -34,6 +34,7 @@ class MedicineStockServiceTest {
     @Mock MedicineRepository medicineRepository;
     @Mock CurrentStockCalculator currentStockCalculator;
     @Mock AuditLogService auditLogService;
+    @Mock NegativeStockAuditor negativeStockAuditor;
 
     @InjectMocks MedicineStockService medicineStockService;
 
@@ -117,6 +118,25 @@ class MedicineStockServiceTest {
             MedicineStockResponse result = medicineStockService.adjustMedicineStock(reduceReq(20), "admin");
 
             assertThat(result.getQuantity()).isEqualByComparingTo(BigDecimal.valueOf(30));
+        }
+
+        @Test
+        @DisplayName("a REDUCE is checked for leaving the bucket negative; an ADD is not")
+        void reduceIsCheckedForNegativeStock() {
+            when(userRepository.findById(2L)).thenReturn(Optional.of(user));
+            when(medicineRepository.findById(1L)).thenReturn(Optional.of(medicine));
+            when(medicineStockRepository.findByUserIdAndMedicineIdAndMedicineStockType(any(), any(), any()))
+                    .thenReturn(Optional.of(medicineStock));
+            when(medicineStockRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+            when(userRepository.findByUsername("admin")).thenReturn(Optional.of(adminUser));
+
+            medicineStockService.adjustMedicineStock(addReq(10), "admin");
+            verifyNoInteractions(negativeStockAuditor);
+
+            medicineStockService.adjustMedicineStock(reduceReq(20), "admin");
+            verify(negativeStockAuditor).check(eq(user), eq(medicine),
+                    eq(MedicineStock.MedicineStockType.REGULAR_MEDICINE_STOCK),
+                    eq(AuditLog.EntityType.MEDICINE_STOCK_ADJUSTMENT), any(), eq(adminUser), any());
         }
 
         @Test
@@ -599,6 +619,24 @@ class MedicineStockServiceTest {
         }
 
         @Test
+        @DisplayName("deleting an ADD is checked for negative stock; deleting a REDUCE is not")
+        void deletingAddIsCheckedForNegativeStock() {
+            when(userRepository.findByUsername("admin")).thenReturn(Optional.of(adminUser));
+            when(medicineStockAdjustmentRepository.findById(20L)).thenReturn(Optional.of(addAdj(10)));
+            when(medicineStockAdjustmentRepository.findById(21L)).thenReturn(Optional.of(reduceAdj(10)));
+            when(medicineStockRepository.findByUserIdAndMedicineIdAndMedicineStockType(any(), any(), any()))
+                    .thenReturn(Optional.of(medicineStock));
+
+            medicineStockService.deleteAdjustment(21L, "admin");
+            verifyNoInteractions(negativeStockAuditor);
+
+            medicineStockService.deleteAdjustment(20L, "admin");
+            verify(negativeStockAuditor).check(eq(user), eq(medicine),
+                    eq(MedicineStock.MedicineStockType.REGULAR_MEDICINE_STOCK),
+                    eq(AuditLog.EntityType.MEDICINE_STOCK_ADJUSTMENT), eq(20L), eq(adminUser), any());
+        }
+
+        @Test
         @DisplayName("deleting REDUCE adjustment restores medicineStock quantity")
         void deletingReduceRestoresMedicineStock() {
             when(medicineStockAdjustmentRepository.findById(21L)).thenReturn(Optional.of(reduceAdj(10)));
@@ -751,6 +789,25 @@ class MedicineStockServiceTest {
 
             // Revert ADD 10 (50-10=40), then apply new ADD 4 (40+4=44)
             verify(medicineStockRepository).save(argThat(s -> s.getQuantity().compareTo(BigDecimal.valueOf(44)) == 0));
+        }
+
+        @Test
+        @DisplayName("an edit checks its bucket for negative stock; a stock-type move checks both buckets")
+        void editChecksBucketsForNegativeStock() {
+            when(medicineStockRepository.findByUserIdAndMedicineIdAndMedicineStockType(any(), any(), any()))
+                    .thenReturn(Optional.of(medicineStock));
+
+            medicineStockService.updateAdjustment(30L, req("Recount found less stock", 4, null, null), "admin");
+            verify(negativeStockAuditor).check(eq(user), eq(medicine),
+                    eq(MedicineStock.MedicineStockType.REGULAR_MEDICINE_STOCK),
+                    eq(AuditLog.EntityType.MEDICINE_STOCK_ADJUSTMENT), eq(30L), any(), any());
+            clearInvocations(negativeStockAuditor);
+
+            medicineStockService.updateAdjustment(30L, req("Belongs in the admin bucket", null, null, "ADMIN_MEDICINE_STOCK"), "admin");
+            verify(negativeStockAuditor).check(eq(user), eq(medicine),
+                    eq(MedicineStock.MedicineStockType.ADMIN_MEDICINE_STOCK), any(), eq(30L), any(), any());
+            verify(negativeStockAuditor).check(eq(user), eq(medicine),
+                    eq(MedicineStock.MedicineStockType.REGULAR_MEDICINE_STOCK), any(), eq(30L), any(), any());
         }
 
         @Test

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import * as api from '../../api/api';
+import { localDateStr } from '../../dateUtils';
 
 const specLabel = (type, spec, concentration) =>
     type === 'VIAL' ? `${concentration ?? spec} mg/ml` : `${spec} mg (10 Tablets)`;
@@ -9,7 +10,7 @@ export default function ModifyMedicineStock() {
     const [users, setUsers]         = useState([]);
     const [medicines, setMedicines] = useState([]);
     const [medicineStock, setMedicineStock] = useState([]);
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localDateStr();
     const [form, setForm]           = useState({
         userId: '', medicineId: '', adjustmentType: 'ADD',
         quantity: '', note: '', medicineStockType: 'REGULAR_MEDICINE_STOCK',

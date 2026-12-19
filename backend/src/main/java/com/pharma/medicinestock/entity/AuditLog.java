@@ -19,7 +19,12 @@ import java.time.LocalDateTime;
 public class AuditLog {
 
     public enum EntityType { MEDICINE_STOCK_ADJUSTMENT, TRANSACTION }
-    public enum Action { CREATE, UPDATE, DELETE }
+    /**
+     * CREATE/UPDATE/DELETE describe a change to the record itself. ALERT marks an exceptional
+     * condition that change caused (currently: a stock bucket left negative) — entityType/entityId
+     * still point at the record whose change triggered it.
+     */
+    public enum Action { CREATE, UPDATE, DELETE, ALERT }
 
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) private Long id;
 

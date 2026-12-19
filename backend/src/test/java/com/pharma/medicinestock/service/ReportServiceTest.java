@@ -1434,11 +1434,11 @@ class ReportServiceTest {
             assertThat(line.getName()).isEqualTo("Total Oral");
             assertThat(line.getUnit()).isEqualTo("strips (30mg)");
             assertThat(line.getCurrentStock()).isEqualByComparingTo("50");
-            // Day 0 of the chart is always today, with the full entered stock, regardless of
+            // Day 0 of the chart is always today (IST, as the service computes it), with the full entered stock, regardless of
             // consumption rate.
             assertThat(line.getRemainingQuantity().get(0)).isEqualByComparingTo("50");
             assertThat(line.getDateLabels().get(0))
-                    .isEqualTo(LocalDate.now().format(DateTimeFormatter.ofPattern("d MMM")));
+                    .isEqualTo(LocalDate.now(java.time.ZoneId.of("Asia/Kolkata")).format(DateTimeFormatter.ofPattern("d MMM")));
         }
 
         @Test

@@ -1,11 +1,13 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import AdminDashboard from '../../../pages/admin/AdminDashboard';
 import { useAuth } from '../../../context/AuthContext';
+import * as api from '../../../api/api';
 
 jest.mock('../../../context/AuthContext');
+jest.mock('../../../api/api');
 
 const mockLogout = jest.fn();
 
@@ -21,7 +23,10 @@ const renderPage = (fullName = 'Admin User') => {
   );
 };
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  api.getStockAlerts.mockResolvedValue({ data: [] });
+});
 
 // ── Render ────────────────────────────────────────────────────────────────
 
@@ -118,5 +123,62 @@ describe('AdminDashboard — sign out', () => {
     renderPage();
     await userEvent.click(screen.getByRole('button', { name: /sign out/i }));
     expect(mockLogout).toHaveBeenCalledTimes(1);
+  });
+});
+
+
+// ── Low-stock alert bell ──────────────────────────────────────────────────
+
+const ALERTS = [
+  {
+    groupLabel: 'Vasu + Riona', medicineId: 3, medicineName: 'Shield FX', medicineType: 'TABLET',
+    specification: 50, combinedQuantity: 2, threshold: 3,
+    members: [{ username: 'Vasu', quantity: 1.5 }, { username: 'Riona', quantity: 0.5 }],
+  },
+  {
+    groupLabel: 'Atif + Dhairya', medicineId: 1, medicineName: 'Shield FX', medicineType: 'VIAL',
+    specification: 2, combinedQuantity: 5, threshold: 5,
+    members: [{ username: 'Atif', quantity: 5 }, { username: 'Dhairya', quantity: 0 }],
+  },
+];
+
+describe('AdminDashboard — low-stock alerts', () => {
+  test('shows a count bubble and pops the alert list open on load', async () => {
+    api.getStockAlerts.mockResolvedValue({ data: ALERTS });
+    renderPage();
+
+    expect(await screen.findByTestId('stock-alert-count')).toHaveTextContent('2');
+    const popup = screen.getByRole('dialog', { name: /low stock alerts/i });
+    expect(popup).toHaveTextContent('Vasu + Riona: Shield FX 50 mg (10 Tablets)');
+    expect(popup).toHaveTextContent('2 left combined (alert at 3 or below)');
+    expect(popup).toHaveTextContent('Vasu 1.5, Riona 0.5');
+    expect(popup).toHaveTextContent('Atif + Dhairya: Shield FX 2 ml');
+  });
+
+  test('the popup can be closed and reopened from the bell', async () => {
+    api.getStockAlerts.mockResolvedValue({ data: ALERTS });
+    renderPage();
+    await screen.findByRole('dialog', { name: /low stock alerts/i });
+
+    await userEvent.click(screen.getByRole('button', { name: /close alerts/i }));
+    expect(screen.queryByRole('dialog', { name: /low stock alerts/i })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: /2 low stock alerts/i }));
+    expect(screen.getByRole('dialog', { name: /low stock alerts/i })).toBeInTheDocument();
+  });
+
+  test('with no alerts there is no bubble and nothing pops up', async () => {
+    renderPage();
+    expect(await screen.findByRole('button', { name: /no low stock alerts/i })).toBeInTheDocument();
+    expect(screen.queryByTestId('stock-alert-count')).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  test('a failed alert fetch hides the bell but still renders the dashboard', async () => {
+    api.getStockAlerts.mockRejectedValue(new Error('network'));
+    renderPage();
+    await waitFor(() => expect(api.getStockAlerts).toHaveBeenCalled());
+    expect(screen.queryByRole('button', { name: /low stock alert/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /admin dashboard/i })).toBeInTheDocument();
   });
 });

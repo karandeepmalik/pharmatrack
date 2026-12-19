@@ -262,7 +262,7 @@ class TransactionControllerTest {
                     "screenshots", "pay.png", "image/png", new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47});
             when(screenshotProcessor.encodeAll(any()))
                     .thenReturn(List.<String[]>of(new String[]{"anY=", "image/png"}));
-            when(transactionService.submitForUser(any(), eq(2L))).thenReturn(sampleResponse);
+            when(transactionService.submitForUser(any(), eq(2L), eq("admin"))).thenReturn(sampleResponse);
 
             mockMvc.perform(multipart("/api/transactions/admin")
                     .file(screenshot)
@@ -301,7 +301,7 @@ class TransactionControllerTest {
                     "screenshots", "pay.png", "image/png", new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47});
             when(screenshotProcessor.encodeAll(any()))
                     .thenReturn(List.<String[]>of(new String[]{"anY=", "image/png"}));
-            when(transactionService.submitForUser(any(), eq(1L)))
+            when(transactionService.submitForUser(any(), eq(1L), eq("admin")))
                     .thenThrow(new IllegalArgumentException("Admin user cannot hold medicine stock"));
 
             mockMvc.perform(multipart("/api/transactions/admin")
@@ -769,12 +769,12 @@ class TransactionControllerTest {
         @WithMockUser(username = "admin", roles = "ADMIN")
         @DisplayName("admin deletes a transaction — returns 204")
         void delete_admin_204() throws Exception {
-            doNothing().when(transactionService).deleteTransaction(1L);
+            doNothing().when(transactionService).deleteTransaction(1L, "admin");
 
             mockMvc.perform(delete("/api/transactions/1").with(csrf()))
                     .andExpect(status().isNoContent());
 
-            verify(transactionService).deleteTransaction(1L);
+            verify(transactionService).deleteTransaction(1L, "admin");
         }
 
         @Test
